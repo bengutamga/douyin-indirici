@@ -71,9 +71,11 @@ class Api(private val host: ApiHost) {
                 val linkText = data?.optString("link", "") ?: ""
                 val arr = data?.optJSONArray("links")
                 val many = if (arr != null) List(arr.length()) { arr.optString(it, "") } else Links.split(linkText)
+                val update = data?.optBoolean("update", false) ?: false
+                // "Yenileri indir" tek profil için de link listesiyle gelir (link kutusu boş): listeyi kullan.
                 val e = engine.start(Engine.Job(linkText, mode, Core.settings,
-                    links = if (many.size > 1) many.take(500) else emptyList(),
-                    update = data?.optBoolean("update", false) ?: false))
+                    links = if (many.size > 1 || (update && many.isNotEmpty())) many.take(500) else emptyList(),
+                    update = update))
                 if (e != null) return err(400, e)
                 host.requestNotificationPermission()
                 host.startDownloadService()
