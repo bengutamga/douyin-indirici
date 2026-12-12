@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Optional
+from typing import List, Optional
 from urllib.parse import parse_qs, urlparse
 
 from .i18n import Msg, msg
@@ -126,6 +126,52 @@ def parse_link(text: str) -> ParsedLink:
         return ParsedLink(None, error=msg("link.music"))
 
     return ParsedLink(None, error=msg("link.no_target"))
+
+
+def split_links(text: str) -> List[str]:
+    """Metindeki bütün Douyin linklerini (ve satırda tek başına duran gönderi numaralarını) sırayla döndürür.
+
+    Birden çok link yapıştırıldığında sırayla indirmek için kullanılır. Aynı link iki kez yazılmışsa bir kez
+    döner. Uygulamadan kopyalanan paylaşım metinleri art arda yapıştırılsa da her birinin linki bulunur.
+    """
+    found: List[str] = []
+    seen = set()
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if _ID_RE.match(line):
+            items = [line]
+        else:
+            items = [m.group(0).rstrip(".,;)]}") for m in _URL_RE.finditer(line)]
+        for item in items:
+            rest = item.split("://", 1)[-1].rstrip("/")
+            host, sep, tail = rest.partition("/")
+            key = host.lower().removeprefix("www.") + sep + tail       # yol büyük/küçük harfe duyarlı kalır
+            if key not in seen:
+                seen.add(key)
+                found.append(item)
+    return found
+
+
+def parse_for_ui(text: str) -> dict:
+    """Arayüzün link kutusu için: tek link mi, birden çok link mi; türü ve gösterilecek mesaj."""
+    many = split_links(text)
+    if len(many) > 1:
+        kinds = [parse_link(x) for x in many]
+        good = [k for k in kinds if k.ok]
+        profiles = sum(1 for k in good if k.kind == PROFILE)
+        if not good:
+            return {"ok": False, "kind": None, "message": msg("link.multi_none", n=len(many)).to_json(),
+                    "has_owner": False, "count": len(many)}
+        return {"ok": True, "kind": "multi", "count": len(many), "has_owner": False,
+                "message": msg("link.multi_detected_bad" if len(many) > len(good) else "link.multi_detected",
+                               n=len(many), profiles=profiles,
+                               posts=len(good) - profiles, bad=len(many) - len(good)).to_json(),
+                "bad": len(many) - len(good)}
+    parsed = parse_link(text)
+    return {"ok": parsed.ok, "kind": parsed.kind, "message": parsed.describe().to_json(),
+            "has_owner": bool(parsed.sec_uid), "count": 1 if parsed.ok else 0}
 
 
 _POST_PATH_RE = re.compile(r"/(?:share/)?(?:video|note|slides|gallery)/(\d+)")

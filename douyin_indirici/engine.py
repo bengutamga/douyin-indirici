@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import threading
 import time
 import traceback
@@ -25,6 +26,18 @@ MODE_RETRY = "retry"
 KNOWN_STOP = 10          # üst üste bu kadar bilinen gönderi görünce "yenilerin sonu" sayılır
 
 
+def set_post_time(path: Path, posted_at: int) -> None:
+    """Dosyanın tarihini gönderinin paylaşıldığı ana çeker; galeri ve klasör sıralaması doğru olur."""
+    if not posted_at or posted_at < 946684800:      # 2000'den önceyse tarih bilgisi yok sayılır
+        return
+    try:
+        st = path.stat()
+        if int(st.st_mtime) != int(posted_at):
+            os.utime(path, (posted_at, posted_at))
+    except OSError:
+        pass
+
+
 def _alert_sound() -> None:
     """Doğrulama (bulmaca) çıkınca dikkat çekmek için kısa bir ses çalar (sadece Windows)."""
     try:
@@ -43,6 +56,8 @@ class Job:
     mode: str
     settings: Dict[str, Any]
     ids: List[str] = field(default_factory=list)     # yeniden denenecek gönderi kimlikleri (MODE_RETRY)
+    links: List[str] = field(default_factory=list)   # birden çok link: sırayla indirilir
+    update: bool = False                              # geçmişteki profillerin sadece yenileri (geçmiş zorunlu açık)
 
 
 class Engine:
@@ -81,6 +96,9 @@ class Engine:
         self.current_bytes = 0
         self.current_total = 0
         self.collecting = False
+        self.queue_total = 0           # sıradaki link sayısı (tek linkte 0)
+        self.queue_index = 0           # şu an işlenen (1'den başlar)
+        self.queue_failed = 0          # açılamayan / hata veren link sayısı
         self.summary: Optional[Msg] = None
         self.started_at = 0.0
         self.logs: List[Dict[str, Any]] = []
@@ -118,6 +136,9 @@ class Engine:
                 "paused": self._pause.is_set(),
                 "failed_posts": len(self._failed),
                 "collecting": self.collecting,
+                "queue_total": self.queue_total,
+                "queue_index": self.queue_index,
+                "queue_failed": self.queue_failed,
                 "files_total": self.files_total,
                 "files_done": self.files_done,
                 "files_skipped": self.files_skipped,
@@ -135,7 +156,10 @@ class Engine:
         with self._lock:
             if self.running:
                 return msg("engine.already_running")
-        if job.mode not in (MODE_LOGIN, MODE_RETRY):
+        job.links = [l for l in (job.links or []) if str(l or "").strip()]
+        if len(job.links) == 1:
+            job.link, job.links = job.links[0], []
+        if job.mode not in (MODE_LOGIN, MODE_RETRY) and not job.links:
             parsed = links.parse_link(job.link)
             if not parsed.ok:
                 return parsed.error
@@ -207,8 +231,11 @@ class Engine:
     async def _run(self, job: Job) -> None:
         settings = clean_settings(job.settings)
         self._sound = bool(settings.get("sound", True))
-        if job.mode == MODE_SINGLE:
+        if job.mode == MODE_SINGLE and not job.links:
             settings["content"] = "all"   # tek gönderide ne varsa onu indir
+            settings["limit"] = 0
+        if job.update:
+            settings["history"] = True    # "yenileri indir" geçmiş olmadan çalışamaz
             settings["limit"] = 0
         try:
             async with DouyinBrowser(app_data_dir(), log=self.log, cancel=self._cancel,
@@ -259,24 +286,84 @@ class Engine:
         self.captcha = value
 
     async def _download_job(self, browser: DouyinBrowser, job: Job, settings: Dict[str, Any]) -> None:
-        parsed = await browser.resolve(links.parse_link(job.link))
         out_root = Path(settings["out_dir"]).expanduser()
         try:
             out_root.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             raise BrowserError(msg("engine.folder_failed", path=str(out_root), error=str(exc)))
 
+        if not job.links:
+            await self._download_one(browser, job.link, job.mode, settings, out_root, queued=False)
+        else:
+            self.queue_total = len(job.links)
+            self.log("info", msg("engine.queue_start", n=self.queue_total))
+            for i, link in enumerate(job.links):
+                if self._cancel.is_set():
+                    break
+                await self._wait_pause()
+                self.queue_index = i + 1
+                self.author = ""
+                self._known = set()
+                self._job_sec_uid = ""
+                self.log("info", msg("engine.queue_item", i=i + 1, n=self.queue_total, link=link[:80]))
+                try:
+                    await self._download_one(browser, link, job.mode, settings, out_root, queued=True)
+                except BrowserError as exc:
+                    if self._cancel.is_set():
+                        raise
+                    self.queue_failed += 1
+                    self.log("error", msg("engine.queue_item_failed", i=i + 1, error=exc.message))
+            self._job_sec_uid = ""
+            self.author = ""
+            self.folder = str(out_root)
+
+        if self._cancel.is_set():
+            self._finish_stopped()
+            return
+        if self._failed:
+            self.log("info", msg("engine.retrying", n=len(self._failed)))
+            await self._retry_pass(browser, out_root, settings)
+            if self._cancel.is_set():
+                self._finish_stopped()
+                return
+        if self.posts_known:
+            self.log("info", msg("engine.history_skipped", n=self.posts_known))
+        self.phase = "done"
+        self.summary = msg("summary", done=self.files_done, skipped=self.files_skipped,
+                           failed=self.files_failed, unmatched=self.posts_skipped,
+                           links_failed=self.queue_failed)
+        if self.files_done == 0 and self.files_skipped == 0 and not self.queue_total:
+            self.phase = "error" if self.files_failed or self.found_posts == 0 else "done"
+        self.log("ok" if self.phase == "done" else "error", self.summary)
+
+    async def _download_one(self, browser: DouyinBrowser, link: str, mode: str, settings: Dict[str, Any],
+                            out_root: Path, queued: bool) -> None:
+        """Tek bir linki (gönderi ya da profil) bulup indirir. Sıradaki linklerde hata BrowserError olarak döner."""
+        first = links.parse_link(link)
+        if not first.ok:
+            raise BrowserError(first.error or msg("link.no_target"))
+        if queued and first.kind == links.PROFILE:
+            mode = MODE_PROFILE            # listede profil linki varsa profil indirilir
+        item_settings = dict(settings)
+        if mode == MODE_SINGLE:
+            item_settings["content"] = "all"
+            item_settings["limit"] = 0
+        parsed = await browser.resolve(first)
+        if queued and mode == MODE_SINGLE and parsed.kind == links.PROFILE:
+            mode = MODE_PROFILE
+            item_settings = dict(settings)
+
         queue: asyncio.Queue = asyncio.Queue()
-        downloads = DownloadPool(self, browser, out_root, settings, queue)
-        workers = [asyncio.ensure_future(downloads.worker()) for _ in range(settings["parallel"])]
+        downloads = DownloadPool(self, browser, out_root, item_settings, queue)
+        workers = [asyncio.ensure_future(downloads.worker()) for _ in range(item_settings["parallel"])]
 
         try:
-            if job.mode == MODE_SINGLE:
+            if mode == MODE_SINGLE:
                 if parsed.kind == links.PROFILE:
                     raise BrowserError(msg("engine.short_to_profile"))
                 self.phase = "collecting"
                 item = await browser.get_post(parsed.aweme_id, parsed.url)
-                self._enqueue(queue, [item], settings)
+                self._enqueue(queue, [item], item_settings)
             else:
                 sec_uid = parsed.sec_uid
                 if parsed.kind == links.POST and not sec_uid:
@@ -302,8 +389,8 @@ class Engine:
                             stop_known = KNOWN_STOP
                 result = await browser.collect_profile(
                     sec_uid,
-                    limit=settings["limit"],
-                    on_items=lambda items: self._enqueue(queue, items, settings),
+                    limit=item_settings["limit"],
+                    on_items=lambda items: self._enqueue(queue, items, item_settings),
                     known_ids=self._known,
                     stop_after_known=stop_known,
                 )
@@ -317,28 +404,11 @@ class Engine:
             self.phase = "downloading"
             await asyncio.gather(*workers)
         except BaseException:
+            self.collecting = False
             for w in workers:
                 w.cancel()
             await asyncio.gather(*workers, return_exceptions=True)
             raise
-
-        if self._cancel.is_set():
-            self._finish_stopped()
-            return
-        if self._failed:
-            self.log("info", msg("engine.retrying", n=len(self._failed)))
-            await self._retry_pass(browser, out_root, settings)
-            if self._cancel.is_set():
-                self._finish_stopped()
-                return
-        if self.posts_known:
-            self.log("info", msg("engine.history_skipped", n=self.posts_known))
-        self.phase = "done"
-        self.summary = msg("summary", done=self.files_done, skipped=self.files_skipped,
-                           failed=self.files_failed, unmatched=self.posts_skipped)
-        if self.files_done == 0 and self.files_skipped == 0:
-            self.phase = "error" if self.files_failed or self.found_posts == 0 else "done"
-        self.log("ok" if self.phase == "done" else "error", self.summary)
 
     async def _retry_job(self, browser: DouyinBrowser, job: Job, settings: Dict[str, Any]) -> None:
         """"İnemeyenleri tekrar dene": önceki işte inemeyen gönderileri baştan alıp indirir."""
@@ -469,7 +539,7 @@ class DownloadPool:
             if eng._cancel.is_set():
                 return
             await eng._wait_pause()
-            results.append(await self._download_file(folder, media))
+            results.append(await self._download_file(folder, media, post.create_time))
         eng.posts_done += 1
         failed_n = sum(1 for r in results if r == "failed")
         if failed_n:
@@ -488,11 +558,13 @@ class DownloadPool:
                 key = "engine.already_had"
             eng.log("ok", msg(key, name=post.stem))
 
-    async def _download_file(self, folder: Path, media: MediaFile) -> str:
+    async def _download_file(self, folder: Path, media: MediaFile, posted_at: int = 0) -> str:
         """Sonuç: "downloaded", "skipped" (zaten vardı) ya da "failed"."""
         eng = self.engine
         stem_path = folder / Path(media.rel_stem)
-        if existing_file(stem_path, media.ext):
+        had = existing_file(stem_path, media.ext)
+        if had:
+            set_post_time(had, posted_at)     # eski sürümle inmiş dosyaların tarihi de düzelir
             eng.files_skipped += 1
             return "skipped"
         eng.current = stem_path.name
@@ -517,6 +589,8 @@ class DownloadPool:
                     result = await asyncio.to_thread(write_bytes, body, stem_path, ext)
                     break
         if result.ok:
+            if result.path is not None:
+                set_post_time(result.path, posted_at)
             eng.files_done += 1
             return "downloaded"
         if eng._cancel.is_set():

@@ -177,6 +177,61 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(snap2["files_done"], 3)
         self.assertEqual(snap2["posts_known"], 0)
 
+    # ------------------------------------------------------------ sıralı linkler / yenileri indir
+    def run_many(self, many, mode, update=False, timeout=240, **settings):
+        from douyin_indirici.engine import Engine, Job
+        out = Path(self.tmp.name) / f"out_{time.monotonic_ns()}"
+        engine = Engine()
+        base = {"out_dir": str(out), "content": "all", "quality": "highest", "compat": True, "limit": 0,
+                "history": False}
+        base.update(settings)
+        self.assertIsNone(engine.start(Job("", mode, base, links=many, update=update)))
+        self._wait(engine, timeout)
+        return engine.snapshot(), out
+
+    def test_queue_mixed_links(self):
+        many = [f"https://www.douyin.com/user/{fake_douyin.PROFILE_OK}",
+                "https://www.douyin.com/music/7412345678901234567",          # desteklenmiyor: atlanmalı
+                f"https://www.douyin.com/video/{fake_douyin.SSR_VIDEO_ID}"]
+        snap, out = self.run_many(many, "single", limit=2)
+        self.assertEqual(snap["phase"], "done", snap["summary"])
+        self.assertEqual((snap["queue_total"], snap["queue_index"], snap["queue_failed"]), (3, 3, 1))
+        self.assertEqual(snap["summary"]["params"]["links_failed"], 1)
+        files = self.files(out)
+        self.assertEqual(len([f for f in files if f.startswith("Sahte Kişi/")]), 2, files)   # profil, sınır 2
+        self.assertEqual(len([f for f in files if f.startswith("SSR作者/")]), 1, files)
+        # Dosya tarihi gönderinin tarihi olmalı (indirildiği an değil)
+        for f in out.rglob("*.mp4"):
+            self.assertLess(f.stat().st_mtime, time.time() - 86400 * 30, f.name)
+        keys = [(l.get("msg") or {}).get("key") for l in snap["logs"]]
+        self.assertIn("engine.queue_item_failed", keys)
+
+    def test_update_profiles_from_history(self):
+        from douyin_indirici.history import History
+        h = History()
+        for sec in (fake_douyin.PROFILE_OK, fake_douyin.PROFILE_HIST):
+            h.forget(sec)
+        h.close()
+        many = [f"https://www.douyin.com/user/{fake_douyin.PROFILE_OK}",
+                f"https://www.douyin.com/user/{fake_douyin.PROFILE_HIST}"]
+        # update=True: ayarda geçmiş kapalı ve sınır olsa bile geçmiş açılır, sınır kalkar
+        snap, out = self.run_many(many, "profile", update=True, history=False, limit=2)
+        self.assertEqual(snap["phase"], "done", snap["summary"])
+        self.assertEqual(snap["queue_failed"], 0)
+        self.assertEqual(snap["found_posts"], fake_douyin.TOTAL_POSTS * 2)
+        h = History()
+        names = {p["sec_uid"] for p in h.profiles()}
+        self.assertTrue(h.was_scanned(fake_douyin.PROFILE_OK))
+        h.close()
+        self.assertIn(fake_douyin.PROFILE_HIST, names)
+        # İkinci kez: yeni gönderi yok, hiçbir şey inmez, taramalar erken biter
+        snap2, out2 = self.run_many(many, "profile", update=True)
+        self.assertEqual(snap2["phase"], "done", snap2["summary"])
+        self.assertEqual(snap2["files_done"], 0)
+        self.assertEqual(self.files(out2), [])
+        keys = [(l.get("msg") or {}).get("key") for l in snap2["logs"]]
+        self.assertEqual(keys.count("engine.up_to_date"), 2)
+
     # ------------------------------------------------------------ duraklat / tekrar dene
     def _start_engine(self, link, mode, **settings):
         from douyin_indirici.engine import Engine, Job
@@ -318,6 +373,17 @@ class IntegrationTests(unittest.TestCase):
             self.assertEqual((code, r["kind"]), (200, "profile"))
             code, r = post("/api/start", {"link": "çöp", "mode": "single", "settings": {}})
             self.assertEqual(code, 400)
+            code, r = post("/api/parse", {"link": f"https://www.douyin.com/video/{fake_douyin.SSR_VIDEO_ID}\n"
+                                                  f"https://www.douyin.com/user/{fake_douyin.PROFILE_OK}"})
+            self.assertEqual((code, r["kind"], r["count"]), (200, "multi", 2))
+            code, r = post("/api/history-list", {})
+            self.assertEqual(code, 200)
+            self.assertIn("profiles", r)
+            for p in r["profiles"]:
+                self.assertIn("folder", p)
+                self.assertIn("scanned", p)
+            code, r = post("/api/history-forget", {"sec_uid": "yok"})
+            self.assertEqual((code, r["removed"]), (200, 0))
             code, _ = post("/api/stop", {}, {"Origin": "https://evil.example"})
             self.assertEqual(code, 403)
             req = urllib.request.Request(base + "/api/state", headers={"Host": "evil.example"})

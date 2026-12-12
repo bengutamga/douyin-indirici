@@ -14,6 +14,7 @@ from typing import Any, Dict, Optional
 
 from . import APP_NAME, __version__, i18n, links, report
 from .history import History
+from .media import author_folder
 from .i18n import msg
 from .engine import MODE_LOGIN, MODE_PROFILE, MODE_RETRY, MODE_SINGLE, Engine, Job
 from .paths import clean_settings, load_settings, save_settings
@@ -159,9 +160,7 @@ def make_handler(state: AppState):
             path = self.path.split("?", 1)[0]
 
             if path == "/api/parse":
-                parsed = links.parse_link(str(data.get("link") or ""))
-                return self._json({"ok": parsed.ok, "kind": parsed.kind, "message": parsed.describe().to_json(),
-                                   "has_owner": bool(parsed.sec_uid)})
+                return self._json(links.parse_for_ui(str(data.get("link") or "")))
 
             if path == "/api/settings":
                 state.settings = clean_settings({**state.settings, **data})
@@ -175,7 +174,14 @@ def make_handler(state: AppState):
                     return self._json({"error": msg("server.choose_mode").to_json()}, 400)
                 state.settings = clean_settings({**state.settings, **(data.get("settings") or {})})
                 save_settings(state.settings)
-                error = state.engine.start(Job(str(data.get("link") or ""), mode, state.settings))
+                link_text = str(data.get("link") or "")
+                many = data.get("links")
+                if not isinstance(many, list):
+                    many = links.split_links(link_text)
+                many = [str(x) for x in many][:500]
+                error = state.engine.start(Job(link_text, mode, state.settings,
+                                               links=many if len(many) > 1 else [],
+                                               update=bool(data.get("update"))))
                 if error:
                     return self._json({"error": error.to_json()}, 400)
                 return self._json({"ok": True})
@@ -214,6 +220,37 @@ def make_handler(state: AppState):
                 except Exception:
                     n = 0
                 return self._json({"count": n})
+
+            if path == "/api/history-list":
+                try:
+                    h = History()
+                    try:
+                        profiles = h.profiles()
+                        scanned = {p["sec_uid"] for p in profiles if h.was_scanned(p["sec_uid"])}
+                    finally:
+                        h.close()
+                except Exception:
+                    profiles, scanned = [], set()
+                out_root = Path(state.settings.get("out_dir") or "").expanduser()
+                for p in profiles:
+                    folder = out_root / author_folder(p["author"], p["sec_uid"])
+                    p["folder"] = str(folder)
+                    p["exists"] = folder.is_dir()
+                    p["scanned"] = p["sec_uid"] in scanned
+                return self._json({"profiles": profiles, "total": sum(p["count"] for p in profiles)})
+
+            if path == "/api/history-forget":
+                if state.engine.running:
+                    return self._json({"error": msg("engine.already_running").to_json()}, 400)
+                try:
+                    h = History()
+                    try:
+                        n = h.forget(str(data.get("sec_uid") or ""))
+                    finally:
+                        h.close()
+                except Exception as exc:
+                    return self._json({"error": msg("engine.history_failed", error=str(exc)).to_json()}, 400)
+                return self._json({"removed": n})
 
             if path == "/api/history-clear":
                 if state.engine.running:

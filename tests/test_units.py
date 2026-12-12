@@ -213,6 +213,8 @@ class SharedVectorTests(unittest.TestCase):
         for case in data["final_url"]:
             p = links.classify_final_url(case["input"])
             self.assertEqual((p.kind, p.aweme_id, p.sec_uid), (case["kind"], case["aweme_id"], case["sec_uid"]))
+        for case in data["split"]:
+            self.assertEqual(links.split_links(case["input"]), case["output"], repr(case["input"]))
 
     def test_posts(self):
         for case in self.load("posts.json"):
@@ -293,6 +295,24 @@ class HistoryTests(unittest.TestCase):
             finally:
                 h.close()
 
+    def test_forget_one_profile(self):
+        from douyin_indirici.history import History
+        with tempfile.TemporaryDirectory() as d:
+            h = History(Path(d) / "g.sqlite3")
+            try:
+                h.mark("A", "1", "Ayşe")
+                h.mark("A", "2", "Ayşe")
+                h.mark("B", "3", "Bora")
+                h.set_scanned("A", "Ayşe")
+                self.assertEqual([p["sec_uid"] for p in h.profiles()], ["B", "A"] if h.profiles()[0]["sec_uid"] == "B" else ["A", "B"])
+                self.assertEqual(h.forget("A"), 2)
+                self.assertEqual(h.known("A"), set())
+                self.assertFalse(h.was_scanned("A"))
+                self.assertEqual([p["sec_uid"] for p in h.profiles()], ["B"])
+                self.assertEqual(h.forget(""), 0)
+            finally:
+                h.close()
+
     def test_survives_reopen(self):
         from douyin_indirici.history import History
         with tempfile.TemporaryDirectory() as d:
@@ -305,6 +325,41 @@ class HistoryTests(unittest.TestCase):
                 self.assertEqual(h2.known("A"), {"1"})
             finally:
                 h2.close()
+
+
+class MultiLinkTests(unittest.TestCase):
+    def test_parse_for_ui(self):
+        one = links.parse_for_ui("https://www.douyin.com/video/7412345678901234567")
+        self.assertEqual((one["ok"], one["kind"], one["count"]), (True, "post", 1))
+        many = links.parse_for_ui("https://www.douyin.com/video/7412345678901234567\n"
+                                  "https://www.douyin.com/user/MS4wLjABAAAA6O7EZyfDRYXxJrUTpf91K3tmB4rBROkAw\n"
+                                  "https://www.douyin.com/collection/7412345678901234567")
+        self.assertEqual((many["ok"], many["kind"], many["count"], many["bad"]), (True, "multi", 3, 1))
+        self.assertEqual(many["message"]["key"], "link.multi_detected_bad")
+        self.assertEqual(many["message"]["params"]["profiles"], 1)
+        self.assertEqual(many["message"]["params"]["posts"], 1)
+        none = links.parse_for_ui("https://www.douyin.com/music/1\nhttps://www.douyin.com/collection/2")
+        self.assertFalse(none["ok"])
+
+    def test_summary_mentions_failed_links(self):
+        from douyin_indirici import i18n
+        text = i18n.compose_summary("tr", done=2, links_failed=1)
+        self.assertIn("1 link", text)
+
+
+class PostTimeTests(unittest.TestCase):
+    def test_file_gets_post_date(self):
+        from douyin_indirici.engine import set_post_time
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "a.mp4"
+            f.write_bytes(b"x")
+            set_post_time(f, 1700000000)
+            self.assertEqual(int(f.stat().st_mtime), 1700000000)
+            before = f.stat().st_mtime
+            set_post_time(f, 0)                 # tarih yoksa dokunulmaz
+            set_post_time(f, 12345)             # saçma tarih yok sayılır
+            self.assertEqual(f.stat().st_mtime, before)
+            set_post_time(Path(d) / "yok.mp4", 1700000000)   # dosya yoksa hata vermez
 
 
 class ReportTests(unittest.TestCase):

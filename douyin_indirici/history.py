@@ -80,6 +80,17 @@ class History:
                 "GROUP BY sec_uid ORDER BY MAX(at) DESC").fetchall()
         return [{"sec_uid": r[0], "author": r[1] or "", "count": int(r[2]), "last": int(r[3] or 0)} for r in rows]
 
+    def forget(self, sec_uid: str) -> int:
+        """Bir profilin geçmişini siler (dosyalara dokunmaz). Silinen gönderi kaydı sayısını döndürür."""
+        if not sec_uid:
+            return 0
+        with self._lock:
+            n = int(self._db.execute("SELECT COUNT(*) FROM downloaded WHERE sec_uid=?", (sec_uid,)).fetchone()[0])
+            self._db.execute("DELETE FROM downloaded WHERE sec_uid=?", (sec_uid,))
+            self._db.execute("DELETE FROM scanned WHERE sec_uid=?", (sec_uid,))
+            self._db.commit()
+        return n
+
     def clear(self) -> int:
         """Bütün geçmişi siler (dosyalara dokunmaz). Silinen gönderi kaydı sayısını döndürür."""
         with self._lock:

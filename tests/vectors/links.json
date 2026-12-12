@@ -320,5 +320,52 @@
    "aweme_id": "",
    "sec_uid": ""
   }
+ ],
+ "split": [
+  {
+   "input": "",
+   "output": []
+  },
+  {
+   "input": "https://www.douyin.com/video/7412345678901234567",
+   "output": [
+    "https://www.douyin.com/video/7412345678901234567"
+   ]
+  },
+  {
+   "input": "https://www.douyin.com/video/7412345678901234567\nhttps://www.douyin.com/user/MS4wLjABAAAA6O7EZyfDRYXxJrUTpf91K3tmB4rBROkAw-nYMfld8ss\n",
+   "output": [
+    "https://www.douyin.com/video/7412345678901234567",
+    "https://www.douyin.com/user/MS4wLjABAAAA6O7EZyfDRYXxJrUTpf91K3tmB4rBROkAw-nYMfld8ss"
+   ]
+  },
+  {
+   "input": "  https://www.douyin.com/video/7412345678901234567  \r\n\r\n7412345678901234568\nmerhaba\nhttps://www.douyin.com/VIDEO/7412345678901234567/",
+   "output": [
+    "https://www.douyin.com/video/7412345678901234567",
+    "7412345678901234568",
+    "https://www.douyin.com/VIDEO/7412345678901234567/"
+   ]
+  },
+  {
+   "input": "7.94 复制打开抖音，看看【作品】 https://v.douyin.com/iABcDeF/ 8@5.com :9pm\n3.11 复制打开抖音 https://v.douyin.com/iXyZ123/ 拷贝",
+   "output": [
+    "https://v.douyin.com/iABcDeF/",
+    "https://v.douyin.com/iXyZ123/"
+   ]
+  },
+  {
+   "input": "https://www.douyin.com/video/7412345678901234567 https://www.douyin.com/note/7412345678901234568",
+   "output": [
+    "https://www.douyin.com/video/7412345678901234567",
+    "https://www.douyin.com/note/7412345678901234568"
+   ]
+  },
+  {
+   "input": "https://www.douyin.com/video/7412345678901234567).",
+   "output": [
+    "https://www.douyin.com/video/7412345678901234567"
+   ]
+  }
  ]
 }
