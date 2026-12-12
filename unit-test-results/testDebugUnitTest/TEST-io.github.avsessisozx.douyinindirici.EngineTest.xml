@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="io.github.avsessisozx.douyinindirici.EngineTest" tests="22" skipped="0" failures="0" errors="0" timestamp="2026-12-12T18:16:08.763Z" hostname="runnervm5g69j" time="9.678">
+  <properties/>
+  <testcase name="historyOffDownloadsAgain" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.152"/>
+  <testcase name="parseForUiCountsLinks" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.008"/>
+  <testcase name="retryModeNeedsFailedPosts" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.001"/>
+  <testcase name="captchaPlaysSoundOnlyWhenEnabled" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.103"/>
+  <testcase name="historyStoreBasics" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.001"/>
+  <testcase name="stopMidway" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="1.256"/>
+  <testcase name="p2MixHotDateCaptionAndTable" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.258"/>
+  <testcase name="contentFilterAndLimit" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.052"/>
+  <testcase name="failedPostsAreRetriedAutomaticallyAndOnDemand" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.053"/>
+  <testcase name="settingsClamp" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.001"/>
+  <testcase name="csvRoundTrip" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.001"/>
+  <testcase name="queueOfLinksRunsInOrderAndSkipsBadOnes" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.052"/>
+  <testcase name="updateModeForcesHistoryAndOnlyNew" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.104"/>
+  <testcase name="singlePostIgnoresProfileFilters" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.052"/>
+  <testcase name="historySkipsKnownPostsAndStopsEarly" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.104"/>
+  <testcase name="profileDownloadsEverythingAndSkipsOnSecondRun" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.104"/>
+  <testcase name="loginWallPrivateEmptyAndErrors" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.254"/>
+  <testcase name="snapshotLogsArePaged" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.052"/>
+  <testcase name="mirrorFallbackAndFailures" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.051"/>
+  <testcase name="startValidation" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.001"/>
+  <testcase name="pauseHoldsNewFilesUntilResume" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="6.961"/>
+  <testcase name="reportHasNoSecretsAndKeepsLogs" classname="io.github.avsessisozx.douyinindirici.EngineTest" time="0.055"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
