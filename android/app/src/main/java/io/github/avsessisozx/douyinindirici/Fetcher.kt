@@ -18,7 +18,12 @@ interface MediaSink {
     /** relStem: "Yazar/2024-06-01_baslik_123" ya da "Yazar/2024-.._123/01" (uzantısız). */
     fun exists(relStem: String, ext: String): Boolean
     fun begin(relStem: String, ext: String, mime: String): PendingFile
+    /** Dosyanın tarihini gönderinin paylaşıldığı ana çeker (ext boşsa bilinen uzantılar denenir). */
+    fun setTime(relStem: String, ext: String, epochSec: Long) {}
 }
+
+/** 2000'den önceki ya da boş tarih yok sayılır (Windows'taki set_post_time ile aynı kural). */
+fun validPostTime(epochSec: Long): Boolean = epochSec >= 946684800L
 
 interface PendingFile {
     val stream: OutputStream

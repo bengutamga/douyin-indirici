@@ -66,7 +66,15 @@ class Engine(
     private val historyProvider: () -> HistoryStore? = { null },
     private val alertSound: () -> Unit = {},
 ) {
-    data class Job(val link: String, val mode: String, val settings: SettingsValues)
+    data class Job(
+        val link: String,
+        val mode: String,
+        val settings: SettingsValues,
+        /** Birden çok link: sırayla indirilir. */
+        val links: List<String> = emptyList(),
+        /** Geçmişteki profillerin sadece yenileri (geçmiş zorunlu açık, sınır yok). */
+        val update: Boolean = false,
+    )
 
     private val lock = Any()
     private var cancel = AtomicBoolean(false)
@@ -97,6 +105,9 @@ class Engine(
     val filesDone = AtomicInteger()
     val filesSkipped = AtomicInteger()
     val filesFailed = AtomicInteger()
+    @Volatile var queueTotal = 0; private set      // sıradaki link sayısı (tek linkte 0)
+    @Volatile var queueIndex = 0; private set      // şu an işlenen (1'den başlar)
+    @Volatile var queueFailed = 0; private set     // açılamayan / hata veren link sayısı
     val currentBytes = AtomicLong()
     val currentTotal = AtomicLong()
 
@@ -107,6 +118,7 @@ class Engine(
         phase = "idle"; mode = ""; captcha = false; loginWall = false; author = ""; folder = ""
         collecting = false; summary = null; current = ""; lastLocation = null
         known = emptySet(); jobSecUid = ""
+        queueTotal = 0; queueIndex = 0; queueFailed = 0
         for (a in listOf(foundPosts, postsDone, postsSkipped, postsKnown, filesTotal, filesDone, filesSkipped, filesFailed)) a.set(0)
         currentBytes.set(0); currentTotal.set(0)
         synchronized(lock) {
@@ -161,6 +173,9 @@ class Engine(
             .put("paused", pauseFlag.get())
             .put("failed_posts", failed.size)
             .put("collecting", collecting)
+            .put("queue_total", queueTotal)
+            .put("queue_index", queueIndex)
+            .put("queue_failed", queueFailed)
             .put("files_total", filesTotal.get())
             .put("files_done", filesDone.get())
             .put("files_skipped", filesSkipped.get())
@@ -174,11 +189,13 @@ class Engine(
     }
 
     // ------------------------------------------------------------ kontrol
-    fun start(job: Job): Msg? {
+    fun start(jobIn: Job): Msg? {
         synchronized(lock) {
             if (running) return msg("engine.already_running")
         }
-        if (job.mode != MODE_LOGIN && job.mode != MODE_RETRY) {
+        val cleaned = jobIn.links.filter { it.isNotBlank() }
+        val job = if (cleaned.size == 1) jobIn.copy(link = cleaned[0], links = emptyList()) else jobIn.copy(links = cleaned)
+        if (job.mode != MODE_LOGIN && job.mode != MODE_RETRY && job.links.isEmpty()) {
             val p = Links.parse(job.link)
             if (!p.ok) return p.error
             if (job.mode == MODE_SINGLE && p.kind == Links.PROFILE) return msg("engine.single_needs_post")
@@ -232,7 +249,8 @@ class Engine(
     private suspend fun runJob(job: Job, cancel: AtomicBoolean, retryIds: List<String>) {
         var settings = job.settings
         soundOn = settings.sound
-        if (job.mode == MODE_SINGLE) settings = settings.copy(content = Media.CONTENT_ALL, limit = 0)
+        if (job.mode == MODE_SINGLE && job.links.isEmpty()) settings = settings.copy(content = Media.CONTENT_ALL, limit = 0)
+        if (job.update) settings = settings.copy(history = true, limit = 0)   // "yenileri indir" geçmiş olmadan çalışamaz
         var web: DouyinWeb? = null
         try {
             web = webProvider() ?: throw DouyinError(msg("android.no_window"))
@@ -296,52 +314,31 @@ class Engine(
     }
 
     private suspend fun downloadJob(web: DouyinWeb, job: Job, s: SettingsValues, cancel: AtomicBoolean) {
-        val parsed = web.resolve(Links.parse(job.link))
         val sink = sinkFactory()
-        val queue = Channel<Media.Post?>(Channel.UNLIMITED)
-        val pool = DownloadPool(this, web, sink, cancel, s)
-        val n = if (workers > 0) workers else s.parallel
-
-        coroutineScope {
-            val ws = List(n) { launch(Dispatchers.IO) { pool.worker(queue) } }
-            if (job.mode == MODE_SINGLE) {
-                if (parsed.kind == Links.PROFILE) throw DouyinError(msg("engine.short_to_profile"))
-                phase = "collecting"
-                val item = web.getPost(parsed.awemeId, parsed.url)
-                enqueue(queue, listOf(item), s)
-            } else {
-                var secUid = parsed.secUid
-                if (parsed.kind == Links.POST && secUid.isEmpty()) {
-                    phase = "collecting"
-                    log("info", msg("engine.finding_owner"))
-                    val item = web.getPost(parsed.awemeId, parsed.url)
-                    val a = item.optJSONObject("author")
-                    secUid = (Media.get(a, "sec_uid", "secUid") as? String ?: "").trim()
-                    if (secUid.isEmpty()) throw DouyinError(msg("engine.owner_not_found"))
-                    val name = (Media.get(a, "nickname") as? String ?: "").trim()
-                    if (name.isNotEmpty()) log("info", msg("engine.profile_name", "name" to name))
-                }
-                phase = "collecting"
-                collecting = true
+        if (job.links.isEmpty()) {
+            downloadOne(web, sink, job.link, job.mode, s, cancel, queued = false)
+        } else {
+            queueTotal = job.links.size
+            log("info", msg("engine.queue_start", "n" to queueTotal))
+            for ((i, link) in job.links.withIndex()) {
+                if (cancel.get()) break
+                waitPause()
+                queueIndex = i + 1
+                author = ""
                 known = emptySet()
-                jobSecUid = secUid
-                var stopKnown = 0
-                val h = history
-                if (h != null && secUid.isNotEmpty()) {
-                    known = h.known(secUid)
-                    if (known.isNotEmpty()) {
-                        log("info", msg("engine.history_known", "n" to known.size))
-                        if (h.wasScanned(secUid)) stopKnown = KNOWN_STOP
-                    }
+                jobSecUid = ""
+                log("info", msg("engine.queue_item", "i" to i + 1, "n" to queueTotal, "link" to link.take(80)))
+                try {
+                    downloadOne(web, sink, link, job.mode, s, cancel, queued = true)
+                } catch (e: DouyinError) {
+                    if (cancel.get()) throw e
+                    collecting = false
+                    queueFailed += 1
+                    log("error", msg("engine.queue_item_failed", "i" to i + 1, "error" to e.m))
                 }
-                val result = web.collectProfile(secUid, s.limit, { items -> enqueue(queue, items, s) }, known, stopKnown)
-                collecting = false
-                if (result.authorName.isNotEmpty() && author.isEmpty()) author = result.authorName
-                reportProfile(result)
             }
-            repeat(n) { queue.send(null) }
-            phase = "downloading"
-            ws.joinAll()
+            jobSecUid = ""
+            author = ""
         }
 
         if (cancel.get()) { finishStopped(); return }
@@ -353,11 +350,75 @@ class Engine(
         if (postsKnown.get() > 0) log("info", msg("engine.history_skipped", "n" to postsKnown.get()))
         phase = "done"
         summary = msg("summary", "done" to filesDone.get(), "skipped" to filesSkipped.get(),
-            "failed" to filesFailed.get(), "unmatched" to postsSkipped.get())
-        if (filesDone.get() == 0 && filesSkipped.get() == 0) {
+            "failed" to filesFailed.get(), "unmatched" to postsSkipped.get(), "links_failed" to queueFailed)
+        if (filesDone.get() == 0 && filesSkipped.get() == 0 && queueTotal == 0) {
             phase = if (filesFailed.get() > 0 || foundPosts.get() == 0) "error" else "done"
         }
         log(if (phase == "done") "ok" else "error", summary!!)
+    }
+
+    /** Tek bir linki (gönderi ya da profil) bulup indirir. Sıradaki linklerde hata DouyinError olarak döner. */
+    private suspend fun downloadOne(
+        web: DouyinWeb, sink: MediaSink, link: String, modeIn: String, s0: SettingsValues, cancel: AtomicBoolean, queued: Boolean,
+    ) {
+        val first = Links.parse(link)
+        if (!first.ok) throw DouyinError(first.error ?: msg("link.no_target"))
+        var mode = modeIn
+        if (queued && first.kind == Links.PROFILE) mode = MODE_PROFILE      // listede profil linki varsa profil indirilir
+        val parsed = web.resolve(first)
+        if (queued && mode == MODE_SINGLE && parsed.kind == Links.PROFILE) mode = MODE_PROFILE
+        val s = if (mode == MODE_SINGLE) s0.copy(content = Media.CONTENT_ALL, limit = 0) else s0
+        val queue = Channel<Media.Post?>(Channel.UNLIMITED)
+        val pool = DownloadPool(this, web, sink, cancel, s)
+        val n = if (workers > 0) workers else s.parallel
+
+        coroutineScope {
+            val ws = List(n) { launch(Dispatchers.IO) { pool.worker(queue) } }
+            try {
+                if (mode == MODE_SINGLE) {
+                    if (parsed.kind == Links.PROFILE) throw DouyinError(msg("engine.short_to_profile"))
+                    phase = "collecting"
+                    val item = web.getPost(parsed.awemeId, parsed.url)
+                    enqueue(queue, listOf(item), s)
+                } else {
+                    var secUid = parsed.secUid
+                    if (parsed.kind == Links.POST && secUid.isEmpty()) {
+                        phase = "collecting"
+                        log("info", msg("engine.finding_owner"))
+                        val item = web.getPost(parsed.awemeId, parsed.url)
+                        val a = item.optJSONObject("author")
+                        secUid = (Media.get(a, "sec_uid", "secUid") as? String ?: "").trim()
+                        if (secUid.isEmpty()) throw DouyinError(msg("engine.owner_not_found"))
+                        val name = (Media.get(a, "nickname") as? String ?: "").trim()
+                        if (name.isNotEmpty()) log("info", msg("engine.profile_name", "name" to name))
+                    }
+                    phase = "collecting"
+                    collecting = true
+                    known = emptySet()
+                    jobSecUid = secUid
+                    var stopKnown = 0
+                    val h = history
+                    if (h != null && secUid.isNotEmpty()) {
+                        known = h.known(secUid)
+                        if (known.isNotEmpty()) {
+                            log("info", msg("engine.history_known", "n" to known.size))
+                            if (h.wasScanned(secUid)) stopKnown = KNOWN_STOP
+                        }
+                    }
+                    val result = web.collectProfile(secUid, s.limit, { items -> enqueue(queue, items, s) }, known, stopKnown)
+                    collecting = false
+                    if (result.authorName.isNotEmpty() && author.isEmpty()) author = result.authorName
+                    reportProfile(result)
+                }
+            } catch (e: Throwable) {
+                collecting = false
+                ws.forEach { it.cancel() }
+                throw e
+            }
+            repeat(n) { queue.send(null) }
+            phase = "downloading"
+            ws.joinAll()
+        }
     }
 
     /** "İnemeyenleri tekrar dene": önceki işte inemeyen gönderileri baştan alıp indirir. */
@@ -495,7 +556,7 @@ class DownloadPool(
         for (media in post.files) {
             if (cancel.get()) return
             eng.waitPause()
-            results += downloadFile(folder, media)
+            results += downloadFile(folder, media, post.createTime)
         }
         eng.postsDone.incrementAndGet()
         val failedN = results.count { it == "failed" }
@@ -527,9 +588,10 @@ class DownloadPool(
         return out.toList()
     }
 
-    private fun downloadFile(folder: String, media: Media.MediaFile): String {
+    private fun downloadFile(folder: String, media: Media.MediaFile, postedAt: Long = 0): String {
         val rel = "$folder/${media.relStem}"
         if (sink.exists(rel, media.ext)) {
+            sink.setTime(rel, media.ext, postedAt)      // eski sürümle inmiş dosyaların tarihi de düzelir
             eng.filesSkipped.incrementAndGet()
             return "skipped"
         }
@@ -543,6 +605,7 @@ class DownloadPool(
             eng.currentTotal.set(if (total > 0) total else media.expectedSize)
         }, chunks = settings.chunks)
         if (result.ok) {
+            sink.setTime(rel, media.ext, postedAt)
             eng.filesDone.incrementAndGet()
             eng.setLastLocation(result.location)
             return "downloaded"

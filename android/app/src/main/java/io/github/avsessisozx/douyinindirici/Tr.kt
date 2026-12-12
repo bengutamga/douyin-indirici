@@ -76,7 +76,8 @@ class Tr(private val loader: (String) -> String?, private val languages: List<St
     private fun summary(lang: String, p: Map<String, Any?>): String {
         fun n(name: String) = (p[name] as? Number)?.toInt() ?: 0
         val parts = mutableListOf(text("summary.done", lang, mapOf("n" to n("done"))))
-        for ((key, name) in listOf("summary.skipped" to "skipped", "summary.failed" to "failed", "summary.unmatched" to "unmatched")) {
+        for ((key, name) in listOf("summary.skipped" to "skipped", "summary.failed" to "failed", "summary.unmatched" to "unmatched",
+            "summary.links_failed" to "links_failed")) {
             if (n(name) != 0) parts += text(key, lang, mapOf("n" to n(name)))
         }
         return text("summary.wrap", lang, mapOf("parts" to parts.joinToString(", ")))
