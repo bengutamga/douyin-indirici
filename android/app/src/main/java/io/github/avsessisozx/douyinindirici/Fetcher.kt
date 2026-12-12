@@ -20,6 +20,9 @@ interface MediaSink {
     fun begin(relStem: String, ext: String, mime: String): PendingFile
     /** Dosyanın tarihini gönderinin paylaşıldığı ana çeker (ext boşsa bilinen uzantılar denenir). */
     fun setTime(relStem: String, ext: String, epochSec: Long) {}
+    /** Yazı dosyası (açıklama .txt, bilgi.csv). relPath: "Klasör/ad.txt". Varsa üzerine yazar. */
+    fun writeText(relPath: String, text: String) {}
+    fun readText(relPath: String): String? = null
 }
 
 /** 2000'den önceki ya da boş tarih yok sayılır (Windows'taki set_post_time ile aynı kural). */

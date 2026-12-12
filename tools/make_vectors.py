@@ -51,7 +51,14 @@ LINK_INPUTS = [
     "https://www.douyin.com/user/self?modal_id=7412345678901234567",
     "https://www.douyin.com/user/abc",
     "https://www.douyin.com/collection/7412345678901234567",
+    "https://www.douyin.com/collection/7412345678901234567?previous_page=app",
+    "https://www.douyin.com/mix/detail/7412345678901234567",
+    "https://www.iesdouyin.com/share/mix/detail/7412345678901234567/",
+    "https://www.douyin.com/collection/abc",
     "https://www.douyin.com/music/7412345678901234567",
+    "https://www.douyin.com/music/abc",
+    "https://live.douyin.com/",
+    "https://live.douyin.com/639213739886?column_type=single",
     "https://www.douyin.com/discover?aweme_id=7412345678901234562",
     "https://www.douyin.com/video/7412345678901234567).",
 ]
@@ -94,6 +101,7 @@ TITLES = ["Güzel manzara #travel #china", "#风景 #photo", "", "   ", "Sadece 
 def link_case(text):
     p = links.parse_link(text)
     return {"input": text, "kind": p.kind, "url": p.url, "aweme_id": p.aweme_id, "sec_uid": p.sec_uid,
+            "list_id": p.list_id,
             "error": p.error.key if p.error else None, "describe": p.describe().key}
 
 

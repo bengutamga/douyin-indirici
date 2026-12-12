@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
@@ -40,6 +41,10 @@ SSR_VIDEO_ID = "7400000000000000003"
 NOTE_ID = "7400000000000000002"
 PAGE_SIZE = 6
 TOTAL_POSTS = 14
+MIX_ID = "7500000000000000001"         # 7 bölümlük koleksiyon
+MUSIC_ID = "7500000000000000002"       # 3 videoda kullanılan müzik
+LIVE_RID = "640000000001"              # yayında: birkaç saniye akış verip biter
+LIVE_OFF_RID = "640000000002"          # yayında değil
 
 
 class FakeDouyin:
@@ -52,6 +57,7 @@ class FakeDouyin:
         self.captcha_passed = False
         self.flaky_ok = False
         self.popup_closed = 0
+        self.live_streams = 0
 
     def start(self):
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -94,6 +100,18 @@ class FakeDouyin:
                         f"{media}/forbidden_{aid}.mp4", f"{media}/h264_1080_ok_{aid}.mp4"]
             posts.append(item)
         return posts
+
+    def list_items(self, prefix: str, n: int, **extra):
+        media = f"{self.base}/media"
+        out = []
+        for i in range(n):
+            aid = f"{prefix}{i:05d}"
+            item = samples.api_video(aid, base=media, desc=f"Liste {i} #etiket", author="Liste Sahibi",
+                                     sec_uid=PROFILE_OK, create_time=1717200000 + i * 86400)
+            item["statistics"] = {"digg_count": 100 + i, "comment_count": i, "share_count": 2 * i}
+            item.update(extra)
+            out.append(item)
+        return out
 
     def _handler(self):
         fake = self
@@ -147,6 +165,64 @@ class FakeDouyin:
                     body = {"aweme_list": chunk, "has_more": 1 if nxt < len(posts) else 0, "max_cursor": nxt}
                     return self.send(200, json.dumps(body), "application/json")
 
+                if path == "/aweme/v1/web/mix/aweme/":
+                    cursor = int(q.get("cursor", "0") or 0)
+                    if q.get("mix_id") != MIX_ID:
+                        return self.send(200, json.dumps({"status_code": 0, "aweme_list": [], "has_more": 0}),
+                                         "application/json")
+                    posts = fake.list_items("75100000000000", 7, mix_info={
+                        "mix_id": MIX_ID, "mix_name": "Sahte Koleksiyon", "statis": {"updated_to_episode": 7}})
+                    chunk = posts[cursor:cursor + 3]
+                    nxt = cursor + len(chunk)
+                    return self.send(200, json.dumps({"status_code": 0, "aweme_list": chunk,
+                                                      "has_more": 1 if nxt < len(posts) else 0, "cursor": nxt}),
+                                     "application/json")
+
+                if path == "/aweme/v1/web/music/aweme/":
+                    posts = fake.list_items("75200000000000", 3, music={"id_str": MUSIC_ID, "title": "Sahte Şarkı"})
+                    return self.send(200, json.dumps({"status_code": 0, "aweme_list": posts, "has_more": 0,
+                                                      "cursor": 3}), "application/json")
+
+                if path == "/aweme/v1/web/channel/hotspot":
+                    page = int(q.get("refresh_index", "1") or 1)
+                    posts = fake.list_items(f"753{page:02d}000000000", 4) if page <= 3 else []
+                    for item in posts[:2]:        # gerçek gündem gibi: adresler şifreli (http değil)
+                        enc = ["6fe8c4dfda12750834fe79ffc762ade0" * 4]
+                        for br in item["video"]["bit_rate"]:
+                            br["play_addr"]["url_list"] = list(enc)
+                        for key in ("play_addr", "download_addr"):
+                            item["video"][key]["url_list"] = list(enc)
+                    return self.send(200, json.dumps({"status_code": 0, "aweme_list": posts}), "application/json")
+
+                if path == "/webcast/room/web/enter/":
+                    rid = q.get("web_rid", "")
+                    live = rid == LIVE_RID and fake.live_streams == 0
+                    room = {"status": 2 if live else 4, "title": "Sahte Yayın", "owner": {"nickname": "Yayıncı"},
+                            "stream_url": {"flv_pull_url": {"FULL_HD1": f"{fake.base}/live/{rid}.flv"}} if live else {}}
+                    return self.send(200, json.dumps({"data": {"data": [room], "user": {"nickname": "Yayıncı"}}}),
+                                     "application/json")
+
+                if path.startswith("/live/") and path.endswith(".flv"):
+                    if self.headers.get("Referer") != "https://live.douyin.com/":
+                        return self.send(403, "no referer", "text/plain")
+                    fake.live_streams += 1
+                    self.send_response(200)
+                    self.send_header("Content-Type", "video/x-flv")
+                    self.end_headers()
+                    try:
+                        self.wfile.write(b"FLV\x01\x05\x00\x00\x00\x09")
+                        for _ in range(6):            # ~3 sn akış, sonra yayın biter
+                            self.wfile.write(b"\x00" * 65536)
+                            self.wfile.flush()
+                            time.sleep(0.5)
+                    except OSError:
+                        pass
+                    return
+
+                if path.strip("/").isdigit():         # canlı yayın odası sayfası
+                    return self.send(200, "<html><head><title>live</title></head><body>oda</body></html>",
+                                     "text/html; charset=utf-8")
+
                 if path == "/aweme/v1/web/user/profile/other/":
                     sec = q.get("sec_user_id", "")
                     user = {"nickname": "Sahte Kişi", "aweme_count": TOTAL_POSTS, "secret": 0}
@@ -156,6 +232,10 @@ class FakeDouyin:
 
                 if path == "/aweme/v1/web/aweme/detail/":
                     aid = q.get("aweme_id", "")
+                    if aid.startswith("753"):
+                        item = samples.api_video(aid, base=f"{fake.base}/media", desc="Gündem ayrıntı",
+                                                 author="Liste Sahibi", sec_uid=PROFILE_OK, create_time=1717200000)
+                        return self.send(200, json.dumps({"aweme_detail": item}), "application/json")
                     if aid.startswith(FLAKY_PREFIX):
                         item = fake.flaky_item(aid, int(aid[len(FLAKY_PREFIX):] or 0))
                         return self.send(200, json.dumps({"aweme_detail": item}), "application/json")
@@ -183,6 +263,10 @@ class FakeDouyin:
                     real = PROFILE_OK if sec in (PROFILE_CAPTCHA, PROFILE_CAPTCHA_SLOW) else sec
                     return self.send(200, PROFILE_PAGE.replace("__SEC__", real).replace("__DECOYS__", DECOYS),
                                      "text/html; charset=utf-8")
+
+                if path == "/live-reset":
+                    fake.live_streams = 0
+                    return self.send(200, "ok", "text/plain")
 
                 if path == "/captcha-reset":
                     fake.captcha_passed = False

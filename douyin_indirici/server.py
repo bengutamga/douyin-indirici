@@ -16,7 +16,7 @@ from . import APP_NAME, __version__, i18n, links, report
 from .history import History
 from .media import author_folder
 from .i18n import msg
-from .engine import MODE_LOGIN, MODE_PROFILE, MODE_RETRY, MODE_SINGLE, Engine, Job
+from .engine import MODE_HOT, MODE_LOGIN, MODE_PROFILE, MODE_RETRY, MODE_SINGLE, Engine, Job
 from .paths import clean_settings, load_settings, save_settings
 
 
@@ -170,7 +170,7 @@ def make_handler(state: AppState):
 
             if path == "/api/start":
                 mode = data.get("mode")
-                if mode not in (MODE_SINGLE, MODE_PROFILE):
+                if mode not in (MODE_SINGLE, MODE_PROFILE, MODE_HOT):
                     return self._json({"error": msg("server.choose_mode").to_json()}, 400)
                 state.settings = clean_settings({**state.settings, **(data.get("settings") or {})})
                 save_settings(state.settings)

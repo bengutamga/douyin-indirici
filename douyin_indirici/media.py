@@ -50,6 +50,10 @@ class Post:
     author_sec_uid: str
     is_gallery: bool
     files: List[MediaFile] = field(default_factory=list)
+    likes: int = 0
+    comments: int = 0
+    shares: int = 0
+    is_top: bool = False            # profilde başa sabitlenmiş (tarihi eski olabilir)
     skipped_reason: Optional[Msg] = None
 
     @property
@@ -307,6 +311,11 @@ def build_post(item: Dict[str, Any], *, content: str = CONTENT_ALL,
         author_sec_uid=sec_uid,
         is_gallery=is_gallery(item),
     )
+    stats = item.get("statistics") if isinstance(item.get("statistics"), dict) else {}
+    post.likes = _int(stats.get("digg_count"))
+    post.comments = _int(stats.get("comment_count"))
+    post.shares = _int(stats.get("share_count"))
+    post.is_top = bool(_int(item.get("is_top")))
     stem = post.stem
 
     if post.is_gallery:

@@ -39,6 +39,17 @@ Android 10 ve üstü gerekir.
 2. Programdaki kutuya yapıştır. Program linkin türünü kendisi anlar.
 3. "Sadece bu gönderi" ya da "Profilin tamamı"nı seç, ayarları yap, **İndirmeyi başlat**'a bas.
 
+Başka neler indirilebilir:
+
+- **Koleksiyon (合集) linki:** koleksiyonun bütün bölümleri `<kişi>\合集 <koleksiyon adı>\` klasörüne iner.
+- **Müzik linki:** o sesi kullanan videolar `Müzik\<müzik adı>\` klasörüne iner.
+- **Gündemdeki videoları indir** düğmesi: Douyin'in o anki gündem (热点) videoları `Gündem\<tarih>\` klasörüne iner. Kaç tane ineceğini "En fazla" belirler (boşsa 50).
+- **Canlı yayın linki** (`live.douyin.com/…`): yayın, **Durdur**'a basana ya da yayın bitene kadar `.flv` olarak kaydedilir (`Canlı Yayınlar\<yayıncı>\`). VLC ve çoğu oynatıcı açar.
+- **Tarih aralığı:** profilde sadece iki tarih arasındaki gönderiler iner; tarama başlangıç tarihine gelince durur.
+- **Gelişmiş ayarlar:** gönderinin açıklamasını yanına `.txt` olarak kaydetme ve klasöre `bilgi.csv` tablosu (tarih, açıklama, beğeni, yorum, paylaşım, link) yazma. Android'de bu yazı dosyaları **İndirilenler › Douyin** altına gider.
+
+Kelimeyle arama yok: Douyin aramayı yalnız giriş yapmış hesaplara açıyor.
+
 **Windows'ta** indirme sırasında bir Edge penceresi açılıp Douyin sayfasını kendisi kaydırır. **O pencereyi iş bitene kadar kapatma.**
 
 **Android'de** her şey uygulamanın içinde olur, ayrı bir pencere açılmaz. En kolay yol: Douyin'de bir videoda **Paylaş → Douyin İndirici**; link kutuya kendiliğinden gelir. İndirme sürerken uygulamadan çıkabilir ya da ekranı kapatabilirsin; ilerleme bildirimde görünür.

@@ -30,6 +30,7 @@ class SharedVectorsTest {
             assertEquals(label, c.getString("url"), p.url)
             assertEquals(label, c.getString("aweme_id"), p.awemeId)
             assertEquals(label, c.getString("sec_uid"), p.secUid)
+            assertEquals(label, c.getString("list_id"), p.listId)
             assertEquals(label, nul(c, "error"), p.error?.key)
             assertEquals(label, c.getString("describe"), p.describe().key)
             checked++

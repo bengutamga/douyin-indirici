@@ -45,11 +45,21 @@ class LinkTests(unittest.TestCase):
 
     def test_errors(self):
         for text in ["", "merhaba", "https://www.tiktok.com/@x/video/1", "https://www.douyin.com/",
-                     "https://live.douyin.com/123456", "https://www.douyin.com/user/self",
-                     "https://www.douyin.com/collection/7412345678901234567"]:
+                     "https://live.douyin.com/", "https://www.douyin.com/user/self",
+                     "https://www.douyin.com/collection/abc", "https://www.douyin.com/music/abc"]:
             p = self.k(text)
             self.assertFalse(p.ok, text)
             self.assertTrue(p.error, text)
+
+    def test_list_and_live_links(self):
+        p = self.k("https://www.douyin.com/collection/7664232562810456099")
+        self.assertEqual((p.kind, p.list_id), (links.MIX, "7664232562810456099"))
+        p = self.k("https://www.douyin.com/mix/detail/7664232562810456099?x=1")
+        self.assertEqual((p.kind, p.list_id), (links.MIX, "7664232562810456099"))
+        p = self.k("https://www.douyin.com/music/7709760928788417322")
+        self.assertEqual((p.kind, p.list_id), (links.MUSIC, "7709760928788417322"))
+        p = self.k("https://live.douyin.com/639213739886?column_type=single")
+        self.assertEqual((p.kind, p.list_id, p.url), (links.LIVE, "639213739886", "https://live.douyin.com/639213739886"))
 
     def test_bare_id(self):
         self.assertEqual(self.k("7412345678901234567").kind, links.POST)
@@ -333,12 +343,12 @@ class MultiLinkTests(unittest.TestCase):
         self.assertEqual((one["ok"], one["kind"], one["count"]), (True, "post", 1))
         many = links.parse_for_ui("https://www.douyin.com/video/7412345678901234567\n"
                                   "https://www.douyin.com/user/MS4wLjABAAAA6O7EZyfDRYXxJrUTpf91K3tmB4rBROkAw\n"
-                                  "https://www.douyin.com/collection/7412345678901234567")
+                                  "https://www.douyin.com/collection/abc")
         self.assertEqual((many["ok"], many["kind"], many["count"], many["bad"]), (True, "multi", 3, 1))
         self.assertEqual(many["message"]["key"], "link.multi_detected_bad")
         self.assertEqual(many["message"]["params"]["profiles"], 1)
         self.assertEqual(many["message"]["params"]["posts"], 1)
-        none = links.parse_for_ui("https://www.douyin.com/music/1\nhttps://www.douyin.com/collection/2")
+        none = links.parse_for_ui("https://www.douyin.com/music/x\nhttps://www.douyin.com/collection/y")
         self.assertFalse(none["ok"])
 
     def test_summary_mentions_failed_links(self):

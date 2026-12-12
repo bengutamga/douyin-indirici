@@ -95,7 +95,7 @@ class EngineTest {
         var stopSeen = 0
         override suspend fun collectProfile(
             secUid: String, limit: Int, onItems: (List<JSONObject>) -> Unit,
-            knownIds: Set<String>, stopAfterKnown: Int,
+            knownIds: Set<String>, stopAfterKnown: Int, stopBefore: Long,
         ): ProfileResult {
             knownSeen = knownIds; stopSeen = stopAfterKnown
             val take = if (limit > 0) posts.take(limit) else posts
@@ -122,6 +122,15 @@ class EngineTest {
         }
         override suspend fun loginSession() {}
         override fun cookiesFor(url: String): String? = null
+        var listKind = ""
+        override suspend fun collectList(kind: String, listId: String, limit: Int, onItems: (List<JSONObject>) -> Unit): ProfileResult {
+            listKind = kind
+            val take = if (limit > 0) posts.take(limit) else posts
+            for (chunk in take.chunked(3)) { if (cancel.get()) throw CancelledException(); onItems(chunk) }
+            return ProfileResult(collected = take.size, reason = if (take.size < posts.size) "limit" else "end",
+                authorName = if (kind == Links.MIX) "Koleksiyon" else "")
+        }
+        override suspend fun liveRoom(webRid: String): LiveInfo = LiveInfo(status = 4, nickname = "Yayıncı")
     }
 
     private fun engine(web: DouyinWeb, history: HistoryStore? = null, sound: () -> Unit = {}) =
@@ -361,7 +370,7 @@ class EngineTest {
 
     inner class CaptchaWebAdapter(delegate: FakeWeb) : DouyinWeb by delegate {
         override var listener: WebListener? = null
-        override suspend fun collectProfile(secUid: String, limit: Int, onItems: (List<JSONObject>) -> Unit, knownIds: Set<String>, stopAfterKnown: Int): ProfileResult {
+        override suspend fun collectProfile(secUid: String, limit: Int, onItems: (List<JSONObject>) -> Unit, knownIds: Set<String>, stopAfterKnown: Int, stopBefore: Long): ProfileResult {
             listener?.captcha(true); listener?.captcha(true); listener?.captcha(false)
             onItems(listOf(video("7400000000005001")))
             return ProfileResult(reason = "end", collected = 1, secUid = secUid)
@@ -403,7 +412,7 @@ class EngineTest {
         val e = engine(FakeWeb(posts))
         val job = Engine.Job("", Engine.MODE_SINGLE, s, links = listOf(
             "https://www.douyin.com/user/MS4wLjABAAAAtest_sec_uid_0001",
-            "https://www.douyin.com/music/7412345678901234567",
+            "https://www.douyin.com/user/self",
             "https://www.douyin.com/video/7400000000000000009",
         ))
         val snap = runToEnd(e, job)
@@ -443,14 +452,69 @@ class EngineTest {
     }
 
     @Test
+    fun p2MixHotDateCaptionAndTable() {
+        val posts = (1..5).map { i ->
+            video("74000000000000010$i").put("create_time", 1717200000L + i * 86400)
+                .put("mix_info", JSONObject().put("mix_name", "Koleksiyon Adı"))
+                .put("statistics", JSONObject().put("digg_count", 10 + i).put("comment_count", i).put("share_count", 0))
+        }
+        val web = FakeWeb(posts)
+        val e = engine(web)
+        var snap = runToEnd(e, Engine.Job("https://www.douyin.com/collection/7664232562810456099", Engine.MODE_PROFILE,
+            s.copy(captionTxt = true, infoCsv = true)))
+        assertEquals(snap.toString(), "done", snap.getString("phase"))
+        assertEquals(Links.MIX, web.listKind)
+        var f = files()
+        assertEquals(f.toString(), 5, f.count { it.startsWith("合集 Koleksiyon Adı/") && it.endsWith(".mp4") })
+        assertEquals(f.toString(), 5, f.count { it.endsWith(".txt") })
+        val csv = File(out, "合集 Koleksiyon Adı/bilgi.csv").readText(Charsets.UTF_8)
+        assertTrue(csv.startsWith("\uFEFFkimlik;tarih;"))
+        assertEquals(csv, 6, csv.trim().split("\r\n").size)
+        assertTrue(csv.contains(";15;5;0;https://www.douyin.com/video/740000000000000105;"))
+        // ikinci kez: tablo birleşir, satırlar çoğalmaz
+        runToEnd(e, Engine.Job("https://www.douyin.com/collection/7664232562810456099", Engine.MODE_PROFILE, s.copy(infoCsv = true)))
+        assertEquals(6, File(out, "合集 Koleksiyon Adı/bilgi.csv").readText(Charsets.UTF_8).trim().split("\r\n").size)
+
+        // Gündem: link yok, sınır yoksa 50
+        out.deleteRecursively(); out.mkdirs()
+        snap = runToEnd(e, Engine.Job("", Engine.MODE_HOT, s.copy(limit = 3)))
+        assertEquals(snap.toString(), "done", snap.getString("phase"))
+        assertEquals("hot", web.listKind)
+        f = files()
+        assertEquals(f.toString(), 3, f.count { it.startsWith("Gündem ") && it.endsWith(".mp4") })
+
+        // Tarih aralığı: 2. ve 3. gün (yerel saatle)
+        out.deleteRecursively(); out.mkdirs()
+        val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT)
+        val from = day.format(java.util.Date((1717200000L + 2 * 86400) * 1000))
+        val to = day.format(java.util.Date((1717200000L + 3 * 86400) * 1000))
+        snap = runToEnd(e, Engine.Job(profileLink, Engine.MODE_PROFILE, s.copy(dateFrom = from, dateTo = to)))
+        assertEquals("done", snap.getString("phase"))
+        assertEquals(snap.toString(), 2, snap.getInt("files_done"))
+        assertEquals(3, snap.getInt("posts_skipped"))
+
+        // Canlı yayın: yayında değilse anlaşılır hata
+        snap = runToEnd(e, Engine.Job("https://live.douyin.com/639213739886", Engine.MODE_SINGLE, s))
+        assertEquals("error", snap.getString("phase"))
+        assertEquals("engine.live_offline", snap.getJSONObject("summary").getString("key"))
+    }
+
+    @Test
+    fun csvRoundTrip() {
+        val row = listOf("1", "a;b", "say \"x\"", "satır\nikinci", "")
+        val text = Csv.line(listOf("h1", "h2", "h3", "h4", "h5")) + Csv.line(row)
+        assertEquals(listOf(listOf("h1", "h2", "h3", "h4", "h5"), row), Csv.parse(text))
+    }
+
+    @Test
     fun parseForUiCountsLinks() {
         val one = Links.parseForUi("https://www.douyin.com/video/7412345678901234567")
         assertEquals("post", one.getString("kind"))
-        val many = Links.parseForUi("https://www.douyin.com/video/7412345678901234567\nhttps://www.douyin.com/user/MS4wLjABAAAA6O7EZyfDRYXxJrUTpf91K3tmB4rBROkAw\nhttps://www.douyin.com/collection/1")
+        val many = Links.parseForUi("https://www.douyin.com/video/7412345678901234567\nhttps://www.douyin.com/user/MS4wLjABAAAA6O7EZyfDRYXxJrUTpf91K3tmB4rBROkAw\nhttps://www.douyin.com/collection/abc")
         assertEquals("multi", many.getString("kind"))
         assertEquals(1, many.getInt("bad"))
         assertEquals("link.multi_detected_bad", many.getJSONObject("message").getString("key"))
-        assertFalse(Links.parseForUi("https://www.douyin.com/music/1\nhttps://www.douyin.com/collection/2").getBoolean("ok"))
+        assertFalse(Links.parseForUi("https://www.douyin.com/music/x\nhttps://www.douyin.com/collection/y").getBoolean("ok"))
     }
 
     @Test

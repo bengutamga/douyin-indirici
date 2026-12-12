@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import os
+import urllib.request
 import threading
 import time
 import traceback
@@ -12,17 +15,23 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import links
-from .browser import BrowserError, DouyinBrowser
+from .browser import LIST_HOT, LIST_MIX, LIST_MUSIC, BrowserError, DouyinBrowser
 from .i18n import Msg, msg
 from .history import History
 from .fetcher import Cancelled, existing_file, fetch, write_bytes, ext_from_content_type
 from .media import MediaFile, Post, author_folder, build_post
-from .paths import app_data_dir, clean_settings
+from .naming import sanitize
+from .paths import app_data_dir, clean_settings, date_end_ts, date_start_ts
 
 MODE_SINGLE = "single"
 MODE_PROFILE = "profile"
 MODE_LOGIN = "login"
 MODE_RETRY = "retry"
+MODE_HOT = "hot"         # gündemdeki videolar (link gerekmez)
+HOT_DEFAULT_LIMIT = 50
+INFO_NAME = "bilgi.csv"
+INFO_HEADER = ["kimlik", "tarih", "açıklama", "beğeni", "yorum", "paylaşım", "link", "dosyalar"]
+LIVE_QUALITIES = ("FULL_HD1", "HD1", "SD1", "SD2", "LD")
 KNOWN_STOP = 10          # üst üste bu kadar bilinen gönderi görünce "yenilerin sonu" sayılır
 
 
@@ -99,6 +108,14 @@ class Engine:
         self.queue_total = 0           # sıradaki link sayısı (tek linkte 0)
         self.queue_index = 0           # şu an işlenen (1'den başlar)
         self.queue_failed = 0          # açılamayan / hata veren link sayısı
+        self.live_recording = False    # canlı yayın kaydediliyor
+        self.live_seconds = 0
+        self.live_bytes = 0
+        self._live_files: List[str] = []
+        self._dest = ""                # doluysa dosyalar indirme klasöründe bu alt klasöre gider (koleksiyon, müzik, gündem)
+        self._date_from = 0
+        self._date_to = 0
+        self._info_rows: Dict[str, Dict[str, List[str]]] = {}
         self.summary: Optional[Msg] = None
         self.started_at = 0.0
         self.logs: List[Dict[str, Any]] = []
@@ -139,6 +156,9 @@ class Engine:
                 "queue_total": self.queue_total,
                 "queue_index": self.queue_index,
                 "queue_failed": self.queue_failed,
+                "live_recording": self.live_recording,
+                "live_seconds": self.live_seconds,
+                "live_bytes": self.live_bytes,
                 "files_total": self.files_total,
                 "files_done": self.files_done,
                 "files_skipped": self.files_skipped,
@@ -159,7 +179,7 @@ class Engine:
         job.links = [l for l in (job.links or []) if str(l or "").strip()]
         if len(job.links) == 1:
             job.link, job.links = job.links[0], []
-        if job.mode not in (MODE_LOGIN, MODE_RETRY) and not job.links:
+        if job.mode not in (MODE_LOGIN, MODE_RETRY, MODE_HOT) and not job.links:
             parsed = links.parse_link(job.link)
             if not parsed.ok:
                 return parsed.error
@@ -237,6 +257,10 @@ class Engine:
         if job.update:
             settings["history"] = True    # "yenileri indir" geçmiş olmadan çalışamaz
             settings["limit"] = 0
+        if job.mode == MODE_HOT and not settings["limit"]:
+            settings["limit"] = HOT_DEFAULT_LIMIT
+        self._date_from = date_start_ts(settings.get("date_from", ""))
+        self._date_to = date_end_ts(settings.get("date_to", ""))
         try:
             async with DouyinBrowser(app_data_dir(), log=self.log, cancel=self._cancel,
                                      on_captcha=self._set_captcha, is_paused=self.is_paused) as browser:
@@ -292,7 +316,9 @@ class Engine:
         except OSError as exc:
             raise BrowserError(msg("engine.folder_failed", path=str(out_root), error=str(exc)))
 
-        if not job.links:
+        if job.mode == MODE_HOT:
+            await self._download_list(browser, LIST_HOT, "", settings, out_root)
+        elif not job.links:
             await self._download_one(browser, job.link, job.mode, settings, out_root, queued=False)
         else:
             self.queue_total = len(job.links)
@@ -317,6 +343,10 @@ class Engine:
             self.author = ""
             self.folder = str(out_root)
 
+        self._write_info(out_root)
+        if self._live_files and not job.links:
+            self._finish_live()
+            return
         if self._cancel.is_set():
             self._finish_stopped()
             return
@@ -352,6 +382,12 @@ class Engine:
         if queued and mode == MODE_SINGLE and parsed.kind == links.PROFILE:
             mode = MODE_PROFILE
             item_settings = dict(settings)
+        if parsed.kind in links.LIST_KINDS:
+            await self._download_list(browser, parsed.kind, parsed.list_id, dict(settings), out_root)
+            return
+        if parsed.kind == links.LIVE:
+            await self._record_live(browser, parsed.list_id, settings, out_root)
+            return
 
         queue: asyncio.Queue = asyncio.Queue()
         downloads = DownloadPool(self, browser, out_root, item_settings, queue)
@@ -393,6 +429,7 @@ class Engine:
                     on_items=lambda items: self._enqueue(queue, items, item_settings),
                     known_ids=self._known,
                     stop_after_known=stop_known,
+                    stop_before=self._date_from,
                 )
                 self.collecting = False
                 if result.author_name and not self.author:
@@ -477,6 +514,8 @@ class Engine:
             self.log("info", msg("engine.limit_reached", n=result.collected))
         elif result.reason == "up_to_date":
             self.log("ok", msg("engine.up_to_date", n=result.collected))
+        elif result.reason == "date_end":
+            self.log("ok", msg("engine.date_end", n=result.collected))
         elif result.reason in ("end", "stalled"):
             if result.reason == "end" and self.history is not None and result.sec_uid:
                 self.history.set_scanned(result.sec_uid, result.author_name or self.author)
@@ -496,12 +535,180 @@ class Engine:
             if post.aweme_id in self._known:
                 self.posts_known += 1
                 continue
+            if post.create_time and ((self._date_from and post.create_time < self._date_from)
+                                     or (self._date_to and post.create_time > self._date_to)):
+                self.posts_skipped += 1          # tarih aralığı dışında (sessizce: profilde çok olabilir)
+                continue
             if post.skipped_reason:
                 self.posts_skipped += 1
                 self.log("skip", msg("engine.skipped_post", reason=post.skipped_reason, name=post.stem))
                 continue
             self.files_total += len(post.files)
             queue.put_nowait(post)
+
+
+    # ------------------------------------------------------------ koleksiyon, müzik, gündem
+    async def _download_list(self, browser: DouyinBrowser, kind: str, list_id: str, settings: Dict[str, Any],
+                             out_root: Path) -> None:
+        """Koleksiyonun / müziğin / gündemin videolarını kendi klasörüne indirir."""
+        self.phase = "collecting"
+        self.collecting = True
+        self.log("info", msg({LIST_MIX: "engine.mix_start", LIST_MUSIC: "engine.music_start",
+                              LIST_HOT: "engine.hot_start"}[kind]))
+        queue: asyncio.Queue = asyncio.Queue()
+        downloads = DownloadPool(self, browser, out_root, settings, queue)
+        if kind == LIST_HOT:
+            downloads.dest = f"Gündem/{time.strftime('%Y-%m-%d')}"
+            self.folder = str(out_root / downloads.dest)
+
+        def on_items(items: List[Dict[str, Any]]) -> None:
+            if not downloads.dest and items:
+                # klasör adı ilk sayfadan belli olur: koleksiyon adı (sahibinin klasöründe) ya da müzik adı
+                first = items[0]
+                if kind == LIST_MIX:
+                    mix = first.get("mix_info") if isinstance(first.get("mix_info"), dict) else {}
+                    a = first.get("author") if isinstance(first.get("author"), dict) else {}
+                    owner = author_folder(str(a.get("nickname") or ""), str(a.get("sec_uid") or ""))
+                    name = sanitize(mix.get("mix_name"), max_len=50, fallback=list_id)
+                    downloads.dest = f"{owner}/合集 {name}"
+                    self.author = str(mix.get("mix_name") or "")
+                else:
+                    music = first.get("music") if isinstance(first.get("music"), dict) else {}
+                    downloads.dest = f"Müzik/{sanitize(music.get('title'), max_len=50, fallback=list_id)}"
+                    self.author = str(music.get("title") or "")
+                self.folder = str(out_root / downloads.dest)
+            self._enqueue(queue, items, settings)
+
+        workers = [asyncio.ensure_future(downloads.worker()) for _ in range(settings["parallel"])]
+        try:
+            result = await browser.collect_list(kind, list_id, limit=settings["limit"], on_items=on_items)
+            self.collecting = False
+            if result.reason == "empty":
+                raise BrowserError(msg("engine.list_empty"))
+            if result.reason == "stalled" and not result.collected:
+                raise BrowserError(msg("engine.no_list"))
+            if result.reported_count:
+                self.log("ok", msg("engine.list_found_total", n=result.collected, total=result.reported_count))
+            else:
+                self.log("ok", msg("engine.list_found", n=result.collected))
+            for _ in workers:
+                queue.put_nowait(None)
+            self.phase = "downloading"
+            await asyncio.gather(*workers)
+        except BaseException:
+            self.collecting = False
+            for w in workers:
+                w.cancel()
+            await asyncio.gather(*workers, return_exceptions=True)
+            raise
+
+    # ------------------------------------------------------------ bilgi tablosu
+    def note_info(self, folder: Path, post: Post) -> None:
+        rows = self._info_rows.setdefault(str(folder), {})
+        rows[post.aweme_id] = [
+            post.aweme_id, time.strftime("%Y-%m-%d %H:%M", time.localtime(post.create_time)) if post.create_time else "",
+            " ".join(post.desc.split()), str(post.likes), str(post.comments), str(post.shares),
+            f"https://www.douyin.com/{'note' if post.is_gallery else 'video'}/{post.aweme_id}",
+            ";".join(Path(m.rel_stem).name for m in post.files),
+        ]
+
+    def _write_info(self, out_root: Path) -> None:
+        """Her klasörün bilgi.csv dosyasını yeni satırlarla günceller (aynı kimlik bir kez yazılır)."""
+        rows_by_folder, self._info_rows = self._info_rows, {}
+        for folder, rows in rows_by_folder.items():
+            path = Path(folder) / INFO_NAME
+            old: Dict[str, List[str]] = {}
+            try:
+                if path.exists():
+                    for line in csv.reader(io.StringIO(path.read_text(encoding="utf-8-sig")), delimiter=";"):
+                        if line and line[0] != INFO_HEADER[0]:
+                            old[line[0]] = line
+            except (OSError, csv.Error):
+                pass
+            old.update(rows)
+            out = io.StringIO()
+            w = csv.writer(out, delimiter=";", lineterminator="\r\n")
+            w.writerow(INFO_HEADER)
+            for r in sorted(old.values(), key=lambda r: r[1], reverse=True):
+                w.writerow(r)
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(("\ufeff" + out.getvalue()).encode("utf-8"))
+            except OSError as exc:
+                self.log("warn", msg("engine.info_failed", error=str(exc)))
+
+    # ------------------------------------------------------------ canlı yayın
+    async def _record_live(self, browser: DouyinBrowser, web_rid: str, settings: Dict[str, Any], out_root: Path) -> None:
+        """Canlı yayını kullanıcı durdurana ya da yayın bitene kadar kaydeder (.flv)."""
+        self.phase = "collecting"
+        info = await browser.live_room(web_rid)
+        name = info.get("nickname") or web_rid
+        self.author = name
+        if info.get("status") != 2 or not info.get("flv"):
+            raise BrowserError(msg("engine.live_offline", name=name))
+        folder = out_root / "Canlı Yayınlar" / author_folder(name, web_rid)
+        folder.mkdir(parents=True, exist_ok=True)
+        self.folder = str(folder)
+        stem = f"{time.strftime('%Y-%m-%d_%H-%M')}_{sanitize(info.get('title') or name, max_len=40, fallback='canli')}"
+        headers = {"User-Agent": browser.user_agent or "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0",
+                   "Referer": "https://live.douyin.com/"}
+        self.log("info", msg("engine.live_start", name=name, title=info.get("title") or ""))
+        self.phase = "downloading"
+        self.live_recording = True
+        started = time.monotonic()
+        part = 1
+        try:
+            while not self._cancel.is_set():
+                flv = info.get("flv") or {}
+                url = next((flv[q] for q in LIVE_QUALITIES if flv.get(q)), next(iter(flv.values()), ""))
+                path = folder / (stem + (f"_{part}" if part > 1 else "") + ".flv")
+                got = await asyncio.to_thread(self._stream_to_file, url, path, headers, started)
+                if got > 0:
+                    self._live_files.append(str(path))
+                    self.files_done += 1
+                if self._cancel.is_set():
+                    break
+                info = await browser.live_room(web_rid)     # akış koptu: yayın sürüyor mu?
+                if info.get("status") != 2 or not info.get("flv"):
+                    self.log("info", msg("engine.live_ended"))
+                    break
+                part += 1
+                if part > 50:
+                    break
+                self.log("warn", msg("engine.live_reconnect"))
+        finally:
+            self.live_recording = False
+            self.current = ""
+
+    def _stream_to_file(self, url: str, path: Path, headers: Dict[str, str], started: float) -> int:
+        written = 0
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=30) as resp, open(path, "wb") as fh:
+                self.current = path.name
+                while not self._cancel.is_set():
+                    chunk = resp.read(256 * 1024)
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    written += len(chunk)
+                    self.live_bytes += len(chunk)
+                    self.current_bytes = self.live_bytes
+                    self.live_seconds = int(time.monotonic() - started)
+        except Exception as exc:
+            self.log("debug", f"canlı akış: {exc}")
+        if written == 0:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        return written
+
+    def _finish_live(self) -> None:
+        self.phase = "done"
+        self.summary = msg("summary.live", n=len(self._live_files), mb=f"{self.live_bytes / 1048576:.1f}",
+                           minutes=f"{self.live_seconds / 60:.1f}")
+        self.log("ok", self.summary)
 
 
 class DownloadPool:
@@ -512,6 +719,7 @@ class DownloadPool:
         self.out_root = out_root
         self.settings = settings
         self.queue = queue
+        self.dest = ""                  # doluysa: indirme klasörü altında bu alt klasör (yazar klasörü yerine)
         self.headers = {
             "User-Agent": browser.user_agent or "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                                                 "(KHTML, like Gecko) Chrome/130.0 Safari/537.36 Edg/130.0",
@@ -531,7 +739,10 @@ class DownloadPool:
 
     async def _download_post(self, post: Post) -> None:
         eng = self.engine
-        folder = self.out_root / author_folder(post.author_name or eng.author, post.author_sec_uid)
+        if self.dest:
+            folder = self.out_root / Path(self.dest)
+        else:
+            folder = self.out_root / author_folder(post.author_name or eng.author, post.author_sec_uid)
         if not eng.folder:
             eng.folder = str(folder)
         results = []
@@ -546,6 +757,10 @@ class DownloadPool:
             eng._failed[post.aweme_id] = {"n": failed_n, "name": post.stem}
         elif results:
             eng._failed.pop(post.aweme_id, None)
+            if self.settings.get("caption_txt") and post.desc.strip():
+                self._write_caption(folder, post)
+            if self.settings.get("info_csv"):
+                eng.note_info(folder, post)
             if eng.history is not None:
                 try:
                     eng.history.mark(eng._job_sec_uid or post.author_sec_uid, post.aweme_id, post.author_name)
@@ -557,6 +772,18 @@ class DownloadPool:
             else:
                 key = "engine.already_had"
             eng.log("ok", msg(key, name=post.stem))
+
+    def _write_caption(self, folder: Path, post: Post) -> None:
+        """Açıklamayı gönderinin yanına <ad>.txt olarak yazar (resimli gönderide klasörünün içine)."""
+        rel = Path(post.files[0].rel_stem) if post.files else Path(post.stem)
+        target = folder / (rel.parent / "açıklama.txt" if post.is_gallery else rel.with_name(rel.name + ".txt"))
+        try:
+            if not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(post.desc.strip() + "\n", encoding="utf-8")
+                set_post_time(target, post.create_time)
+        except OSError as exc:
+            self.engine.log("warn", msg("engine.info_failed", error=str(exc)))
 
     async def _download_file(self, folder: Path, media: MediaFile, posted_at: int = 0) -> str:
         """Sonuç: "downloaded", "skipped" (zaten vardı) ya da "failed"."""

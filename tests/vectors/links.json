@@ -6,6 +6,7 @@
    "url": "https://www.douyin.com/user/MS4wLjABAAAA6O7EZyfDRYXxJrUTpf91K3tmB4rBROkAw-nYMfld8ss",
    "aweme_id": "",
    "sec_uid": "MS4wLjABAAAA6O7EZyfDRYXxJrUTpf91K3tmB4rBROkAw-nYMfld8ss",
+   "list_id": "",
    "error": null,
    "describe": "link.profile_detected"
   },
@@ -15,6 +16,7 @@
    "url": "https://www.douyin.com/user/MS4wLjABAAAA6O7EZyfDRYXxJrUTpf91K3tmB4rBROkAw-nYMfld8ss",
    "aweme_id": "",
    "sec_uid": "MS4wLjABAAAA6O7EZyfDRYXxJrUTpf91K3tmB4rBROkAw-nYMfld8ss",
+   "list_id": "",
    "error": null,
    "describe": "link.profile_detected"
   },
@@ -24,6 +26,7 @@
    "url": "https://www.douyin.com/video/7412345678901234567",
    "aweme_id": "7412345678901234567",
    "sec_uid": "MS4wLjABAAAA6O7EZyfDRYXxJrUTpf91K3tmB4rBROkAw-nYMfld8ss",
+   "list_id": "",
    "error": null,
    "describe": "link.post_detected"
   },
@@ -33,6 +36,7 @@
    "url": "https://www.douyin.com/video/7412345678901234567",
    "aweme_id": "7412345678901234567",
    "sec_uid": "",
+   "list_id": "",
    "error": null,
    "describe": "link.post_detected"
   },
@@ -42,6 +46,7 @@
    "url": "https://www.douyin.com/note/7412345678901234568",
    "aweme_id": "7412345678901234568",
    "sec_uid": "",
+   "list_id": "",
    "error": null,
    "describe": "link.post_detected"
   },
@@ -51,6 +56,7 @@
    "url": "https://www.douyin.com/note/7412345678901234568",
    "aweme_id": "7412345678901234568",
    "sec_uid": "",
+   "list_id": "",
    "error": null,
    "describe": "link.post_detected"
   },
@@ -60,6 +66,7 @@
    "url": "https://www.douyin.com/video/7412345678901234569",
    "aweme_id": "7412345678901234569",
    "sec_uid": "",
+   "list_id": "",
    "error": null,
    "describe": "link.post_detected"
   },
@@ -69,6 +76,7 @@
    "url": "https://www.douyin.com/video/7412345678901234560",
    "aweme_id": "7412345678901234560",
    "sec_uid": "",
+   "list_id": "",
    "error": null,
    "describe": "link.post_detected"
   },
@@ -78,6 +86,7 @@
    "url": "https://www.douyin.com/video/7412345678901234561",
    "aweme_id": "7412345678901234561",
    "sec_uid": "",
+   "list_id": "",
    "error": null,
    "describe": "link.post_detected"
   },
@@ -87,6 +96,7 @@
    "url": "https://www.douyin.com/video/7412345678901234567",
    "aweme_id": "7412345678901234567",
    "sec_uid": "",
+   "list_id": "",
    "error": null,
    "describe": "link.post_detected"
   },
@@ -96,6 +106,7 @@
    "url": "https://www.douyin.com/video/7412345678901234567",
    "aweme_id": "7412345678901234567",
    "sec_uid": "",
+   "list_id": "",
    "error": null,
    "describe": "link.post_detected"
   },
@@ -105,6 +116,7 @@
    "url": "https://v.douyin.com/iABcDeF/",
    "aweme_id": "",
    "sec_uid": "",
+   "list_id": "",
    "error": null,
    "describe": "link.short_detected"
   },
@@ -114,6 +126,7 @@
    "url": "https://v.douyin.com/iABcDeF/",
    "aweme_id": "",
    "sec_uid": "",
+   "list_id": "",
    "error": null,
    "describe": "link.short_detected"
   },
@@ -123,6 +136,7 @@
    "url": "",
    "aweme_id": "",
    "sec_uid": "",
+   "list_id": "",
    "error": "link.short_incomplete",
    "describe": "link.short_incomplete"
   },
@@ -132,6 +146,7 @@
    "url": "https://www.douyin.com/video/7412345678901234567",
    "aweme_id": "7412345678901234567",
    "sec_uid": "",
+   "list_id": "",
    "error": null,
    "describe": "link.post_detected"
   },
@@ -141,6 +156,7 @@
    "url": "https://www.douyin.com/user/MS4wLjABAAAA6O7EZyfDRYXxJrUTpf91K3tmB4rBROkAw-nYMfld8ss",
    "aweme_id": "",
    "sec_uid": "MS4wLjABAAAA6O7EZyfDRYXxJrUTpf91K3tmB4rBROkAw-nYMfld8ss",
+   "list_id": "",
    "error": null,
    "describe": "link.profile_detected"
   },
@@ -150,6 +166,7 @@
    "url": "https://www.douyin.com/video/7412345678901234567",
    "aweme_id": "7412345678901234567",
    "sec_uid": "",
+   "list_id": "",
    "error": null,
    "describe": "link.post_detected"
   },
@@ -159,6 +176,7 @@
    "url": "",
    "aweme_id": "",
    "sec_uid": "",
+   "list_id": "",
    "error": "link.empty",
    "describe": "link.empty"
   },
@@ -168,6 +186,7 @@
    "url": "",
    "aweme_id": "",
    "sec_uid": "",
+   "list_id": "",
    "error": "link.empty",
    "describe": "link.empty"
   },
@@ -177,6 +196,7 @@
    "url": "",
    "aweme_id": "",
    "sec_uid": "",
+   "list_id": "",
    "error": "link.not_found",
    "describe": "link.not_found"
   },
@@ -186,6 +206,7 @@
    "url": "",
    "aweme_id": "",
    "sec_uid": "",
+   "list_id": "",
    "error": "link.tiktok",
    "describe": "link.tiktok"
   },
@@ -195,6 +216,7 @@
    "url": "",
    "aweme_id": "",
    "sec_uid": "",
+   "list_id": "",
    "error": "link.no_target",
    "describe": "link.no_target"
   },
@@ -204,26 +226,29 @@
    "url": "",
    "aweme_id": "",
    "sec_uid": "",
+   "list_id": "",
    "error": "link.no_target",
    "describe": "link.no_target"
   },
   {
    "input": "https://live.douyin.com/123456",
-   "kind": null,
-   "url": "",
+   "kind": "live",
+   "url": "https://live.douyin.com/123456",
    "aweme_id": "",
    "sec_uid": "",
-   "error": "link.live",
-   "describe": "link.live"
+   "list_id": "123456",
+   "error": null,
+   "describe": "link.live_detected"
   },
   {
    "input": "https://www.douyin.com/follow/live/123456",
-   "kind": null,
-   "url": "",
+   "kind": "live",
+   "url": "https://live.douyin.com/123456",
    "aweme_id": "",
    "sec_uid": "",
-   "error": "link.live",
-   "describe": "link.live"
+   "list_id": "123456",
+   "error": null,
+   "describe": "link.live_detected"
   },
   {
    "input": "https://www.douyin.com/user/self",
@@ -231,6 +256,7 @@
    "url": "",
    "aweme_id": "",
    "sec_uid": "",
+   "list_id": "",
    "error": "link.self",
    "describe": "link.self"
   },
@@ -240,6 +266,7 @@
    "url": "https://www.douyin.com/video/7412345678901234567",
    "aweme_id": "7412345678901234567",
    "sec_uid": "",
+   "list_id": "",
    "error": null,
    "describe": "link.post_detected"
   },
@@ -249,26 +276,99 @@
    "url": "",
    "aweme_id": "",
    "sec_uid": "",
+   "list_id": "",
    "error": "link.profile_broken",
    "describe": "link.profile_broken"
   },
   {
    "input": "https://www.douyin.com/collection/7412345678901234567",
+   "kind": "mix",
+   "url": "https://www.douyin.com/collection/7412345678901234567",
+   "aweme_id": "",
+   "sec_uid": "",
+   "list_id": "7412345678901234567",
+   "error": null,
+   "describe": "link.mix_detected"
+  },
+  {
+   "input": "https://www.douyin.com/collection/7412345678901234567?previous_page=app",
+   "kind": "mix",
+   "url": "https://www.douyin.com/collection/7412345678901234567",
+   "aweme_id": "",
+   "sec_uid": "",
+   "list_id": "7412345678901234567",
+   "error": null,
+   "describe": "link.mix_detected"
+  },
+  {
+   "input": "https://www.douyin.com/mix/detail/7412345678901234567",
+   "kind": "mix",
+   "url": "https://www.douyin.com/collection/7412345678901234567",
+   "aweme_id": "",
+   "sec_uid": "",
+   "list_id": "7412345678901234567",
+   "error": null,
+   "describe": "link.mix_detected"
+  },
+  {
+   "input": "https://www.iesdouyin.com/share/mix/detail/7412345678901234567/",
+   "kind": "mix",
+   "url": "https://www.douyin.com/collection/7412345678901234567",
+   "aweme_id": "",
+   "sec_uid": "",
+   "list_id": "7412345678901234567",
+   "error": null,
+   "describe": "link.mix_detected"
+  },
+  {
+   "input": "https://www.douyin.com/collection/abc",
    "kind": null,
    "url": "",
    "aweme_id": "",
    "sec_uid": "",
+   "list_id": "",
    "error": "link.collection",
    "describe": "link.collection"
   },
   {
    "input": "https://www.douyin.com/music/7412345678901234567",
+   "kind": "music",
+   "url": "https://www.douyin.com/music/7412345678901234567",
+   "aweme_id": "",
+   "sec_uid": "",
+   "list_id": "7412345678901234567",
+   "error": null,
+   "describe": "link.music_detected"
+  },
+  {
+   "input": "https://www.douyin.com/music/abc",
    "kind": null,
    "url": "",
    "aweme_id": "",
    "sec_uid": "",
+   "list_id": "",
    "error": "link.music",
    "describe": "link.music"
+  },
+  {
+   "input": "https://live.douyin.com/",
+   "kind": null,
+   "url": "",
+   "aweme_id": "",
+   "sec_uid": "",
+   "list_id": "",
+   "error": "link.live_no_room",
+   "describe": "link.live_no_room"
+  },
+  {
+   "input": "https://live.douyin.com/639213739886?column_type=single",
+   "kind": "live",
+   "url": "https://live.douyin.com/639213739886",
+   "aweme_id": "",
+   "sec_uid": "",
+   "list_id": "639213739886",
+   "error": null,
+   "describe": "link.live_detected"
   },
   {
    "input": "https://www.douyin.com/discover?aweme_id=7412345678901234562",
@@ -276,6 +376,7 @@
    "url": "https://www.douyin.com/video/7412345678901234562",
    "aweme_id": "7412345678901234562",
    "sec_uid": "",
+   "list_id": "",
    "error": null,
    "describe": "link.post_detected"
   },
@@ -285,6 +386,7 @@
    "url": "https://www.douyin.com/video/7412345678901234567",
    "aweme_id": "7412345678901234567",
    "sec_uid": "",
+   "list_id": "",
    "error": null,
    "describe": "link.post_detected"
   }
