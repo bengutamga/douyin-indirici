@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="io.github.avsessisozx.douyinindirici.SharedVectorsTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-12T18:07:57.734Z" hostname="runnervm5g69j" time="0.09">
+  <properties/>
+  <testcase name="naming" classname="io.github.avsessisozx.douyinindirici.SharedVectorsTest" time="0.004"/>
+  <testcase name="links" classname="io.github.avsessisozx.douyinindirici.SharedVectorsTest" time="0.01"/>
+  <testcase name="posts" classname="io.github.avsessisozx.douyinindirici.SharedVectorsTest" time="0.075"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
