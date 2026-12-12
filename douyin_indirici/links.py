@@ -11,6 +11,9 @@ Desteklenen biçimler:
   - https://www.iesdouyin.com/share/video/<id>            → paylaşım linki
   - Uygulamadan kopyalanan Çince paylaşım metni (içindeki link bulunur)
   - Sadece gönderi numarası (19 haneli sayı)
+  - https://www.douyin.com/collection/<id>  (/mix/detail/<id>) → koleksiyon (合集)
+  - https://www.douyin.com/music/<id>                     → müzik (o sesi kullanan videolar)
+  - https://live.douyin.com/<oda>                         → canlı yayın (kaydedilir)
 """
 
 from __future__ import annotations
@@ -25,6 +28,10 @@ from .i18n import Msg, msg
 PROFILE = "profile"
 POST = "post"
 SHORT = "short"
+MIX = "mix"
+MUSIC = "music"
+LIVE = "live"
+LIST_KINDS = (MIX, MUSIC)
 
 _URL_RE = re.compile(r"(?:https?://)?(?:[a-z0-9-]+\.)*(?:douyin|iesdouyin)\.com[^\s，。！？、\"'<>]*", re.I)
 _ID_RE = re.compile(r"^\d{15,22}$")
@@ -37,6 +44,7 @@ class ParsedLink:
     url: str = ""
     aweme_id: str = ""
     sec_uid: str = ""
+    list_id: str = ""            # koleksiyon / müzik kimliği ya da canlı yayın odası
     error: Optional[Msg] = None
 
     @property
@@ -50,6 +58,12 @@ class ParsedLink:
             return msg("link.post_detected")
         if self.kind == SHORT:
             return msg("link.short_detected")
+        if self.kind == MIX:
+            return msg("link.mix_detected")
+        if self.kind == MUSIC:
+            return msg("link.music_detected")
+        if self.kind == LIVE:
+            return msg("link.live_detected")
         return self.error or msg("link.no_target")
 
 
@@ -87,7 +101,10 @@ def parse_link(text: str) -> ParsedLink:
         return ParsedLink(SHORT, url=url)
 
     if host == "live.douyin.com" or "/live/" in path or path.startswith("/follow/live"):
-        return ParsedLink(None, error=msg("link.live"))
+        m = re.search(r"/(\d{6,20})(?:[/?#]|$)", path)
+        if m:
+            return ParsedLink(LIVE, url=f"https://live.douyin.com/{m.group(1)}", list_id=m.group(1))
+        return ParsedLink(None, error=msg("link.live_no_room"))
 
     modal_id = _first_query(qs, "modal_id")
     if modal_id and not modal_id.isdigit():
@@ -120,6 +137,12 @@ def parse_link(text: str) -> ParsedLink:
         if value.isdigit() and len(value) >= 15:
             return ParsedLink(POST, url=f"https://www.douyin.com/video/{value}", aweme_id=value)
 
+    m = re.match(r"^/(?:share/)?(?:collection|mix(?:/detail)?)/(\d+)", path)
+    if m:
+        return ParsedLink(MIX, url=f"https://www.douyin.com/collection/{m.group(1)}", list_id=m.group(1))
+    m = re.match(r"^/(?:share/)?music/(\d+)", path)
+    if m:
+        return ParsedLink(MUSIC, url=f"https://www.douyin.com/music/{m.group(1)}", list_id=m.group(1))
     if re.match(r"^/(?:collection|mix)/", path):
         return ParsedLink(None, error=msg("link.collection"))
     if path.startswith("/music/"):

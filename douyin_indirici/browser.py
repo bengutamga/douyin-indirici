@@ -20,9 +20,12 @@ from urllib.parse import unquote
 
 from . import links, winbrowsers
 from .i18n import Msg, msg
-from .media import aweme_id_of, find_post_dicts
+from .media import aweme_id_of, choose_video_urls, find_post_dicts, is_gallery
 
 POST_API = "/aweme/v1/web/aweme/post/"
+LIST_MIX = "mix"
+LIST_MUSIC = "music"
+LIST_HOT = "hot"
 DETAIL_API = "/aweme/v1/web/aweme/detail/"
 PROFILE_API = "/aweme/v1/web/user/profile/other/"
 
@@ -111,7 +114,7 @@ def _rebase(url: str) -> str:
     base = base_url()
     if base == "https://www.douyin.com":
         return url
-    return re.sub(r"^https?://(www\.)?douyin\.com", base, url)
+    return re.sub(r"^https?://(?:www\.|live\.)?douyin\.com", base, url)
 
 
 @dataclass
@@ -135,6 +138,7 @@ class _ProfileState:
     private: bool = False
     known_run: int = 0           # üst üste kaç bilinen gönderi görüldü
     up_to_date: bool = False     # yeni gönderilerin sonuna gelindi
+    date_passed: bool = False    # tarih aralığının başından daha eski gönderilere gelindi
     last_change: float = field(default_factory=time.monotonic)
 
 
@@ -462,7 +466,10 @@ class DouyinBrowser:
         idle_seconds: Optional[float] = None,
         known_ids: Optional[set] = None,
         stop_after_known: int = 0,
+        stop_before: int = 0,
     ) -> ProfileResult:
+        """stop_before > 0: bu tarihten (epoch sn) eski, başa sabitlenmemiş bir gönderi görülünce tarama biter
+        (profil yeniden eskiye sıralı olduğu için sonrası hep daha eskidir)."""
         if idle_seconds is None:
             idle_seconds = float(os.environ.get("DOUYIN_INDIRICI_IDLE", "25"))
         self._check_alive()
@@ -490,6 +497,12 @@ class DouyinBrowser:
                         st.up_to_date = True
                 else:
                     st.known_run = 0
+                if stop_before and not item.get("is_top"):
+                    try:
+                        if 0 < int(item.get("create_time") or 0) < stop_before:
+                            st.date_passed = True
+                    except (TypeError, ValueError):
+                        pass
             if new:
                 st.last_change = time.monotonic()
                 if not st.author_name:
@@ -583,6 +596,8 @@ class DouyinBrowser:
                 return "limit"
             if st.up_to_date:
                 return "up_to_date"
+            if st.date_passed:
+                return "date_end"
             if st.has_more == 0 and st.responses > 0:
                 return "end"
             if st.private and not st.order:
@@ -616,6 +631,165 @@ class DouyinBrowser:
                 if st.has_more == 1:
                     return "login_wall"
                 return "stalled" if st.responses == 0 else "end"
+
+    # ------------------------------------------------------------ koleksiyon, müzik, gündem, canlı
+    async def fetch_json(self, url: str, page=None) -> Optional[Dict[str, Any]]:
+        """Douyin'in kendi sayfasının içinden (çerezleriyle) istek atıp JSON döndürür."""
+        page = page or self.page
+        try:
+            got = await page.evaluate(
+                """async (u) => { try { const r = await fetch(u, {credentials: 'include'});
+                    return [r.status, await r.text()]; } catch (e) { return [0, String(e)]; } }""",
+                _rebase(url),
+            )
+        except Exception as exc:
+            self.log("debug", f"fetch_json: {exc}")
+            return None
+        status, text = got
+        try:
+            data = json.loads(text)
+        except Exception:
+            self.log("debug", f"fetch_json {status}: {str(text)[:200]}")
+            return None
+        return data if isinstance(data, dict) else None
+
+    async def _ensure_douyin_page(self, page) -> None:
+        if not re.match(r"^https?://", page.url or "") or (
+                "douyin.com" not in page.url and base_url() not in page.url) or "live.douyin.com" in page.url:
+            await self._goto(page, "https://www.douyin.com/")
+            await asyncio.sleep(2)
+            await self.wait_if_blocked(page)
+
+    async def collect_list(
+        self,
+        kind: str,
+        list_id: str,
+        *,
+        limit: int,
+        on_items: Callable[[List[Dict[str, Any]]], None],
+    ) -> ProfileResult:
+        """Koleksiyonun (MIX), müziğin (MUSIC) ya da gündemin (HOT) videolarını sayfa sayfa toplar."""
+        self._check_alive()
+        page = self.page
+        await self._ensure_douyin_page(page)
+        result = ProfileResult()
+        seen: set = set()
+        cursor = 0
+        common = ("device_platform=webapp&aid=6383&channel=channel_pc_web&pc_client_type=1"
+                  "&version_code=290100&version_name=29.1.0&cookie_enabled=true&platform=PC")
+        empty_pages = 0
+        for page_no in range(1, 1000):
+            if self.cancel.is_set():
+                result.reason = "cancel"
+                break
+            while self.is_paused() and not self.cancel.is_set():
+                await asyncio.sleep(0.3)
+            if kind == LIST_MIX:
+                url = f"https://www.douyin.com/aweme/v1/web/mix/aweme/?mix_id={list_id}&cursor={cursor}&count=20&{common}"
+            elif kind == LIST_MUSIC:
+                url = f"https://www.douyin.com/aweme/v1/web/music/aweme/?music_id={list_id}&cursor={cursor}&count=20&{common}"
+            else:
+                url = f"https://www.douyin.com/aweme/v1/web/channel/hotspot?count=20&refresh_index={page_no}&{common}"
+            data = await self.fetch_json(url, page)
+            if data is None:
+                if await self.wait_if_blocked(page):
+                    continue
+                result.reason = "stalled"
+                break
+            if data.get("status_code") not in (None, 0):
+                self.log("debug", f"liste: {data.get('status_code')} {data.get('status_msg')}")
+                result.reason = "stalled"
+                break
+            items = [x for x in (data.get("aweme_list") or []) if isinstance(x, dict)]
+            new = []
+            for item in items:
+                aid = aweme_id_of(item)
+                if not aid or aid in seen:
+                    continue
+                if limit and result.collected >= limit:
+                    break
+                if not is_gallery(item) and choose_video_urls(item.get("video") or {}) is None:
+                    # gündem listesi video adreslerini şifreli verir: gönderinin kendi bilgisini iste
+                    detail = await self.fetch_json(
+                        f"https://www.douyin.com/aweme/v1/web/aweme/detail/?aweme_id={aid}&{common}", page)
+                    full = (detail or {}).get("aweme_detail")
+                    if isinstance(full, dict) and aweme_id_of(full) == aid:
+                        item = full
+                    await asyncio.sleep(0.3)
+                seen.add(aid)
+                result.collected += 1
+                new.append(item)
+            if new:
+                if not result.author_name:
+                    first = new[0]
+                    if kind == LIST_MIX:
+                        result.author_name = str((first.get("mix_info") or {}).get("mix_name") or "")
+                        stat = (first.get("mix_info") or {}).get("statis") or {}
+                        try:
+                            result.reported_count = int(stat.get("updated_to_episode") or 0)
+                        except (TypeError, ValueError):
+                            pass
+                    elif kind == LIST_MUSIC:
+                        result.author_name = str((first.get("music") or {}).get("title") or "")
+                on_items(new)
+                empty_pages = 0
+            else:
+                empty_pages += 1
+            if limit and result.collected >= limit:
+                result.reason = "limit"
+                break
+            if kind == LIST_HOT:
+                if empty_pages >= 2 or page_no >= 30:
+                    result.reason = "end"
+                    break
+                await asyncio.sleep(0.8)
+                continue
+            if not int(data.get("has_more") or 0):
+                result.reason = "end"
+                break
+            try:
+                nxt = int(data.get("cursor") or 0)
+            except (TypeError, ValueError):
+                nxt = 0
+            cursor = nxt if nxt > cursor else cursor + len(items)
+            if not items:
+                result.reason = "end"
+                break
+            await asyncio.sleep(0.8)
+        if not result.collected and result.reason == "end":
+            result.reason = "empty"
+        return result
+
+    async def live_room(self, web_rid: str) -> Dict[str, Any]:
+        """Canlı yayın odasının durumu ve yayın adresleri: {status, title, nickname, flv: {kalite: adres}}.
+        status 2 = yayında."""
+        self._check_alive()
+        page = self.page
+        self.log("info", msg("browser.live_opening"))
+        await self._goto(page, f"https://live.douyin.com/{web_rid}")
+        await asyncio.sleep(2)
+        await self.wait_if_blocked(page)
+        url = ("https://live.douyin.com/webcast/room/web/enter/?aid=6383&app_name=douyin_web&live_id=1"
+               "&device_platform=web&language=zh-CN&enter_from=web_live&browser_language=zh-CN"
+               f"&browser_platform=Win32&browser_name=Chrome&browser_version=120&web_rid={web_rid}")
+        data = await self.fetch_json(url, page)
+        info: Dict[str, Any] = {"status": 0, "title": "", "nickname": "", "flv": {}}
+        try:
+            room = (data or {})["data"]["data"][0]
+        except (KeyError, IndexError, TypeError):
+            room = None
+        user = ((data or {}).get("data") or {}).get("user") if isinstance((data or {}).get("data"), dict) else None
+        if isinstance(user, dict):
+            info["nickname"] = str(user.get("nickname") or "")
+        if isinstance(room, dict):
+            info["status"] = int(room.get("status") or 0)
+            info["title"] = str(room.get("title") or "")
+            owner = room.get("owner") if isinstance(room.get("owner"), dict) else {}
+            info["nickname"] = info["nickname"] or str(owner.get("nickname") or "")
+            stream = room.get("stream_url") if isinstance(room.get("stream_url"), dict) else {}
+            flv = stream.get("flv_pull_url") if isinstance(stream.get("flv_pull_url"), dict) else {}
+            info["flv"] = {str(k): str(v) for k, v in flv.items() if v}
+        return info
 
     async def _dismiss_popups(self, page) -> bool:
         """Giriş yap kutusu gibi kaydırmayı engelleyen pencereyi kapatır. Kapattıysa True."""

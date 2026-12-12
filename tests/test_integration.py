@@ -189,9 +189,62 @@ class IntegrationTests(unittest.TestCase):
         self._wait(engine, timeout)
         return engine.snapshot(), out
 
+    # ------------------------------------------------------------ aşama 2
+    def test_p2_mix_music_hot(self):
+        snap, out = self.run_job(f"https://www.douyin.com/collection/{fake_douyin.MIX_ID}", "profile",
+                                 caption_txt=True, info_csv=True)
+        self.assertEqual(snap["phase"], "done", snap["summary"])
+        files = self.files(out)
+        mix = [f for f in files if f.startswith("Liste Sahibi/合集 Sahte Koleksiyon/") and f.endswith(".mp4")]
+        self.assertEqual(len(mix), 7, files)
+        txt = [f for f in files if f.endswith(".txt")]
+        self.assertEqual(len(txt), 7, files)
+        self.assertIn("Liste 0", (out / txt[0]).read_text(encoding="utf-8") + "".join(
+            (out / t).read_text(encoding="utf-8") for t in txt))
+        csv_text = (out / "Liste Sahibi/合集 Sahte Koleksiyon/bilgi.csv").read_text(encoding="utf-8-sig")
+        self.assertEqual(len(csv_text.strip().splitlines()), 8, csv_text)     # başlık + 7
+        self.assertIn("douyin.com/video/7510000000000000003", csv_text)
+        # Müzik: sınırla
+        snap, out = self.run_job(f"https://www.douyin.com/music/{fake_douyin.MUSIC_ID}", "profile", limit=2)
+        self.assertEqual(snap["phase"], "done", snap["summary"])
+        self.assertEqual(len([f for f in self.files(out) if f.startswith("Müzik/Sahte Şarkı/")]), 2)
+        # Gündem: link gerekmez, sınır 5
+        snap, out = self.run_job("", "hot", limit=5)
+        self.assertEqual(snap["phase"], "done", snap["summary"])
+        hot = [f for f in self.files(out) if f.startswith("Gündem/")]
+        self.assertEqual(len(hot), 5, hot)
+
+    def test_p2_date_range(self):
+        # Profilde gönderiler 1717200000 + i gün (2024-06-01 civarı); 2024-06-05 .. 2024-06-08 arası
+        snap, out = self.run_job(f"https://www.douyin.com/user/{fake_douyin.PROFILE_OK}", "profile",
+                                 date_from="2024-06-05", date_to="2024-06-08")
+        self.assertEqual(snap["phase"], "done", snap["summary"])
+        import datetime as dt
+        lo = dt.datetime(2024, 6, 5).timestamp()
+        hi = dt.datetime(2024, 6, 9).timestamp()
+        videos = [p for p in out.rglob("*.mp4") if "hareketli" not in p.name]
+        self.assertTrue(videos)
+        for v in videos:
+            self.assertTrue(lo <= v.stat().st_mtime < hi, (v.name, v.stat().st_mtime))
+        self.assertLessEqual(len(videos), 4)
+
+    def test_p2_live_record(self):
+        self.fake.live_streams = 0
+        snap, out = self.run_job(f"https://live.douyin.com/{fake_douyin.LIVE_RID}", "single", timeout=90)
+        self.assertEqual(snap["phase"], "done", snap["summary"])
+        self.assertEqual(snap["summary"]["key"], "summary.live", snap["summary"])
+        flv = list(out.rglob("*.flv"))
+        self.assertEqual(len(flv), 1, self.files(out))
+        self.assertTrue(flv[0].read_bytes().startswith(b"FLV"))
+        self.assertGreater(flv[0].stat().st_size, 300000)
+        self.assertIn("Canlı Yayınlar", str(flv[0]))
+        snap, _ = self.run_job(f"https://live.douyin.com/{fake_douyin.LIVE_OFF_RID}", "single", timeout=90)
+        self.assertEqual(snap["phase"], "error")
+        self.assertEqual(snap["summary"]["key"], "engine.live_offline")
+
     def test_queue_mixed_links(self):
         many = [f"https://www.douyin.com/user/{fake_douyin.PROFILE_OK}",
-                "https://www.douyin.com/music/7412345678901234567",          # desteklenmiyor: atlanmalı
+                "https://www.douyin.com/user/self",                          # desteklenmiyor: atlanmalı
                 f"https://www.douyin.com/video/{fake_douyin.SSR_VIDEO_ID}"]
         snap, out = self.run_many(many, "single", limit=2)
         self.assertEqual(snap["phase"], "done", snap["summary"])

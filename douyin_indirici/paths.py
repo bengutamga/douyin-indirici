@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta
 import os
 import sys
 from pathlib import Path
@@ -64,6 +65,10 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "parallel": 3,        # aynı anda inen gönderi sayısı
     "chunks": 4,          # her dosya kaç parçadan aynı anda çekilsin (1 = tek bağlantı)
     "sound": True,        # doğrulama (bulmaca) çıkınca ses çal
+    "date_from": "",      # "YYYY-AA-GG": bu günden eski gönderiler inmez (boş = sınır yok)
+    "date_to": "",        # "YYYY-AA-GG": bu günden yeni gönderiler inmez
+    "caption_txt": False, # her gönderinin açıklamasını yanına .txt olarak kaydet
+    "info_csv": False,    # her klasöre bilgi.csv (tarih, açıklama, beğeni, link) yaz
     "lang": "auto",
 }
 PARALLEL_CHOICES = (1, 2, 3, 4, 6, 8)
@@ -101,12 +106,39 @@ def clean_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
     out["limit"] = max(0, min(limit, 100000))
     out["history"] = bool(settings.get("history", True))
     out["sound"] = bool(settings.get("sound", True))
+    out["date_from"] = _date_text(settings.get("date_from"))
+    out["date_to"] = _date_text(settings.get("date_to"))
+    out["caption_txt"] = bool(settings.get("caption_txt", False))
+    out["info_csv"] = bool(settings.get("info_csv", False))
     out["parallel"] = _choice(settings.get("parallel"), PARALLEL_CHOICES, DEFAULT_SETTINGS["parallel"])
     out["chunks"] = _choice(settings.get("chunks"), CHUNK_CHOICES, DEFAULT_SETTINGS["chunks"])
     lang = str(settings.get("lang") or "auto")
     from .i18n import available_languages
     out["lang"] = lang if lang in {item["code"] for item in available_languages()} else "auto"
     return out
+
+
+def _date_text(value: Any) -> str:
+    text = str(value or "").strip()
+    try:
+        datetime.strptime(text, "%Y-%m-%d")
+    except ValueError:
+        return ""
+    return text
+
+
+def date_start_ts(text: str) -> int:
+    """"2024-06-01" → o günün başı (yerel saat, epoch saniye). Boşsa 0."""
+    if not text:
+        return 0
+    return int(datetime.strptime(text, "%Y-%m-%d").timestamp())
+
+
+def date_end_ts(text: str) -> int:
+    """"2024-06-30" → o günün sonu (yerel saat). Boşsa 0 (sınır yok)."""
+    if not text:
+        return 0
+    return int((datetime.strptime(text, "%Y-%m-%d") + timedelta(days=1)).timestamp()) - 1
 
 
 def _choice(value: Any, allowed, default: int) -> int:

@@ -66,6 +66,10 @@ button, input, select { font: inherit; color: inherit; }
 }
 .link-row textarea:focus { border-color: var(--focus); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent); }
 .link-row input:focus { border-color: var(--focus); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent); }
+.hot-row { margin-top: 6px; font-size: 13px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.date-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.date-row input { width: auto; }
+.hint { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
 .detect { min-height: 22px; margin-top: 8px; font-size: 14px; color: var(--muted); }
 .detect.ok { color: var(--ok); }
 .detect.err { color: var(--err); }
@@ -205,6 +209,8 @@ body.loading main { visibility: hidden; }
         <button class="btn" id="paste" type="button" data-i18n="ui.paste"></button>
       </div>
       <div class="detect" id="detect" aria-live="polite"></div>
+      <div class="hot-row"><button class="linklike" id="hot" type="button" data-i18n="ui.hot_button"></button>
+        <small data-i18n="ui.hot_hint"></small></div>
     </div>
   </section>
 
@@ -248,6 +254,16 @@ body.loading main { visibility: hidden; }
               <option value="50" data-i18n="ui.limit_n" data-n="50"></option>
               <option value="100" data-i18n="ui.limit_n" data-n="100"></option>
             </select>
+          </div>
+        </div>
+        <div class="row" id="row-date">
+          <span class="lbl" data-i18n="ui.date_range"></span>
+          <div>
+            <div class="date-row">
+              <label><span data-i18n="ui.date_from"></span> <input type="date" id="date-from"></label>
+              <label><span data-i18n="ui.date_to"></span> <input type="date" id="date-to"></label>
+            </div>
+            <small class="hint" data-i18n="ui.date_hint"></small>
           </div>
         </div>
         <div class="row">
@@ -296,6 +312,10 @@ body.loading main { visibility: hidden; }
           <option value="6">6</option><option value="8">8</option></select></div>
       <label class="opt"><span><b data-i18n="ui.sound_label"></b></span>
         <input type="checkbox" id="sound"></label>
+      <label class="opt"><span><b data-i18n="ui.caption_txt"></b></span>
+        <input type="checkbox" id="caption-txt"></label>
+      <label class="opt"><span><b data-i18n="ui.info_csv"></b></span>
+        <input type="checkbox" id="info-csv"></label>
       <div class="opt"><span><button class="linklike" id="clear-history" type="button" data-i18n="ui.history_clear"></button>
         <small class="adv-msg" id="history-msg" aria-live="polite"></small></span></div>
       <div class="opt"><span><b data-i18n="ui.report_label"></b><small data-i18n="ui.report_hint"></small>
@@ -455,18 +475,23 @@ body.loading main { visibility: hidden; }
       const p = (linkInfo && linkInfo.message && linkInfo.message.params) || {};
       if (p.posts === 0) profile.checked = true; else single.checked = true;
     }
-    single.disabled = linkKind === 'profile';
-    if (linkKind === 'profile') profile.checked = true;
+    const isList = linkKind === 'mix' || linkKind === 'music';
+    single.disabled = linkKind === 'profile' || isList;
+    profile.disabled = linkKind === 'live';
+    if (linkKind === 'profile' || isList) profile.checked = true;
+    if (linkKind === 'live') single.checked = true;
     else if ((linkKind === 'post' || linkKind === 'short') && !single.checked && !profile.checked) single.checked = true;
     if (single.disabled && single.checked) profile.checked = true;
     updateModeRows();
   }
   function updateModeRows() {
     const isProfile = $('mode-profile').checked;
+    const isList = linkKind === 'mix' || linkKind === 'music';
     $('row-content').hidden = !isProfile;
     $('row-limit').hidden = !isProfile;
-    $('profile-hint').textContent = t(linkKind === 'multi' ? 'ui.mode_profile_desc_multi' : linkKind === 'post' ? 'ui.mode_profile_desc_owner' : 'ui.mode_profile_desc');
-    $('single-hint').textContent = t(linkKind === 'multi' ? 'ui.mode_single_desc_multi' : 'ui.mode_single_desc');
+    $('row-date').hidden = !isProfile;
+    $('profile-hint').textContent = t(isList ? 'ui.mode_list_desc' : linkKind === 'multi' ? 'ui.mode_profile_desc_multi' : linkKind === 'post' ? 'ui.mode_profile_desc_owner' : 'ui.mode_profile_desc');
+    $('single-hint').textContent = t(linkKind === 'live' ? 'ui.mode_live_desc' : linkKind === 'multi' ? 'ui.mode_single_desc_multi' : 'ui.mode_single_desc');
     $('step2').classList.toggle('done', $('mode-single').checked || isProfile);
   }
   async function parseLink() {
@@ -526,6 +551,10 @@ body.loading main { visibility: hidden; }
       parallel: parseInt($('parallel').value, 10) || 3,
       chunks: parseInt($('chunks').value, 10) || 4,
       sound: $('sound').checked,
+      date_from: $('date-from').value || '',
+      date_to: $('date-to').value || '',
+      caption_txt: $('caption-txt').checked,
+      info_csv: $('info-csv').checked,
       out_dir: $('outdir').value.trim(),
       lang: $('lang').value || 'auto',
     };
@@ -541,10 +570,14 @@ body.loading main { visibility: hidden; }
     $('parallel').value = String(s.parallel || 3);
     $('chunks').value = String(s.chunks || 4);
     $('sound').checked = s.sound !== false;
+    $('date-from').value = s.date_from || '';
+    $('date-to').value = s.date_to || '';
+    $('caption-txt').checked = !!s.caption_txt;
+    $('info-csv').checked = !!s.info_csv;
     if (document.activeElement !== $('outdir')) $('outdir').value = s.out_dir || '';
   }
   const saveSettings = () => api('/api/settings', readSettings()).then(r => applySettings(r.settings)).catch(() => {});
-  ['limit', 'quality', 'compat', 'outdir', 'history', 'parallel', 'chunks', 'sound'].forEach(id => $(id).addEventListener('change', saveSettings));
+  ['limit', 'quality', 'compat', 'outdir', 'history', 'parallel', 'chunks', 'sound', 'date-from', 'date-to', 'caption-txt', 'info-csv'].forEach(id => $(id).addEventListener('change', saveSettings));
   document.querySelectorAll('input[name=content]').forEach(el => el.addEventListener('change', saveSettings));
   $('lang').addEventListener('change', async () => { await saveSettings(); await loadStrings(); });
 
@@ -581,6 +614,17 @@ body.loading main { visibility: hidden; }
     }
   }
   $('start').addEventListener('click', startOrStop);
+  $('hot').addEventListener('click', async () => {
+    $('form-error').textContent = '';
+    if (running) return;
+    try {
+      await api('/api/start', { link: '', mode: 'hot', settings: readSettings() });
+      clearLog();
+      $('progress').hidden = false;
+      $('progress').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      poll(true);
+    } catch (e) { $('form-error').textContent = errText(e); }
+  });
   $('pause').addEventListener('click', () => {
     api(lastState && lastState.paused ? '/api/resume' : '/api/pause', {}).then(() => poll(true)).catch(() => {});
   });
@@ -741,10 +785,10 @@ body.loading main { visibility: hidden; }
     running = s.running;
     $('start').textContent = t(running ? 'ui.stop' : 'ui.start');
     $('start').classList.toggle('stop', running);
-    ['link', 'paste', 'choose', 'outdir', 'login', 'lang'].forEach(id => { $(id).disabled = running; });
+    ['link', 'paste', 'choose', 'outdir', 'login', 'lang', 'hot'].forEach(id => { $(id).disabled = running; });
     if (running !== histRunning) { histRunning = running; renderHistory(); if (!running) loadHistory(); }
     document.querySelectorAll('#step2 input, #step3 input, #step3 select, #adv input, #adv select, #clear-history').forEach(e => {
-      e.disabled = running || (e.id === 'mode-single' && linkKind === 'profile');
+      e.disabled = running || (e.id === 'mode-single' && ['profile', 'mix', 'music'].includes(linkKind)) || (e.id === 'mode-profile' && linkKind === 'live');
     });
     if (s.version) $('version').textContent = t('ui.version', { v: s.version });
     if (s.settings && !settingsLoaded) { applySettings(s.settings); settingsLoaded = true; }
@@ -766,6 +810,10 @@ body.loading main { visibility: hidden; }
       status = t('ui.status_paused');
       sub = t('ui.sub_paused');
       if (total > 0) pct = Math.min(100, finished / total * 100);
+    } else if (running && s.live_recording) {
+      const sec = s.live_seconds || 0, mm = Math.floor(sec / 60), ss = String(sec % 60).padStart(2, '0');
+      status = t('ui.live_status', { time: `${Math.floor(mm / 60) ? Math.floor(mm / 60) + ':' + String(mm % 60).padStart(2, '0') : mm}:${ss}`, mb: (s.live_bytes / 1048576).toFixed(1) });
+      sub = s.current ? t('ui.sub_downloading', { name: s.current }) : '';
     } else if (running) {
       if (s.collecting) status = t('ui.status_scanning', { who, n: s.found_posts });
       else if (s.phase === 'collecting') status = t('ui.status_fetching_post');
