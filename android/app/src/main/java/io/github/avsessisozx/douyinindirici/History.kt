@@ -127,7 +127,9 @@ class MemoryHistory : HistoryStore {
         if (secUid.isEmpty() || awemeId.isEmpty()) return
         done.getOrPut(secUid) { HashSet() } += awemeId
         if (author.isNotEmpty()) authors[secUid] = author
-        lastAt[secUid] = ++tick
+        // gerçek saat (saniye); aynı saniyedeki kayıtlar da sıralı kalsın diye her seferinde en az 1 artar
+        tick = maxOf(tick + 1, System.currentTimeMillis() / 1000)
+        lastAt[secUid] = tick
     }
     @Synchronized override fun profiles(): List<ProfileSummary> =
         done.filterValues { it.isNotEmpty() }.map { (k, v) -> ProfileSummary(k, authors[k] ?: "", v.size, lastAt[k] ?: 0, k in scanned) }
