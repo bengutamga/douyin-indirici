@@ -269,10 +269,14 @@ class WebDouyin(private val webView: WebView, private val overlay: OverlayHost) 
                     if (aid.isEmpty() || aid in seen) continue
                     if (limit > 0 && result.collected >= limit) break
                     if (!Media.isGallery(item) && Media.chooseVideoUrls(item.optJSONObject("video") ?: JSONObject()) == null) {
-                        // gündem listesi video adreslerini şifreli verir: gönderinin kendi bilgisini iste
-                        val full = fetchJson("https://www.douyin.com/aweme/v1/web/aweme/detail/?aweme_id=$aid&$common")?.optJSONObject("aweme_detail")
-                        if (full != null && Media.awemeIdOf(full) == aid) item = full
-                        delay(300)
+                        // gündem listesi video adreslerini şifreli verir. WebView'de ayrıntı isteği takıldığı için
+                        // (Windows'ta çalışıyor) videonun kendi sayfası açılıp bilgisi oradan alınır.
+                        try {
+                            val full = getPost(aid, "https://www.douyin.com/video/$aid", quiet = true)
+                            if (Media.awemeIdOf(full) == aid) item = full
+                        } catch (e: DouyinError) {
+                            listener?.log("warn", msg("engine.download_failed", "name" to aid, "error" to e.m))
+                        }
                     }
                     seen += aid
                     result.collected++

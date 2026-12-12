@@ -226,12 +226,12 @@ jobs:
             dist/DouyinIndirici-apk/*.apk
           body: |
             **Yenilikler (${{ steps.ver.outputs.version }})**
-            - Geçmiş: indirilenler hatırlanır, aynı profilde sadece yeni gönderiler iner
-            - Duraklat / devam et ve "inemeyenleri tekrar dene"
-            - Büyük dosyalar parçalı ve paralel iner (Gelişmiş ayarlardan seçilir)
-            - Hata raporu kopyalama (şifre ve çerez içermez)
-            - Douyin "Giriş yap" penceresi kendiliğinden kapanır
-            - Doğrulama (bulmaca) çıkınca ses çalar
+            - Koleksiyon (合集) ve müzik linkleri: bütün videolar kendi klasörüne iner
+            - "Gündemdeki videoları indir" düğmesi (Douyin 热点)
+            - Canlı yayın kaydı: live.douyin.com linki, Durdur'a basana ya da yayın bitene kadar .flv
+            - Tarih aralığı: profilde sadece iki tarih arasındaki gönderiler
+            - Gelişmiş ayarlar: açıklamayı .txt olarak kaydet, klasöre bilgi.csv tablosu yaz
+            - Önceki sürümden: geçmiş profillerde arama/sıralama ve "yenileri indir", birden çok linki sırayla indirme, dosya tarihi = gönderi tarihi
 
             **Windows:** `DouyinIndirici.exe` dosyasını indir, çift tıklayıp aç. Kurulum gerekmez.
             İlk açılışta Windows "Bilgisayarınız korundu" uyarısı verebilir: **Ek bilgi → Yine de çalıştır**.
