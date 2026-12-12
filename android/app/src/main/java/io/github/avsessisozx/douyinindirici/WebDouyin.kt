@@ -107,10 +107,18 @@ class WebDouyin(private val webView: WebView, private val overlay: OverlayHost) 
         }
     }
 
+    private val fetchWaiters = java.util.concurrent.ConcurrentHashMap<String, CompletableDeferred<JSONObject?>>()
+    private val fetchSeq = java.util.concurrent.atomic.AtomicInteger()
+
     private fun onCaptured(raw: String) {
         val nl = raw.indexOf('\n')
         if (nl <= 0) return
         val url = raw.substring(0, nl)
+        if (url.startsWith("dyfetch:")) {
+            val data = try { JSONObject(raw.substring(nl + 1)) } catch (e: Exception) { null }
+            fetchWaiters.remove(url)?.complete(data)
+            return
+        }
         val data = try { JSONObject(raw.substring(nl + 1)) } catch (e: Exception) { return }
         captureHandler?.invoke(url, data)
     }
@@ -201,6 +209,130 @@ class WebDouyin(private val webView: WebView, private val overlay: OverlayHost) 
         }
     }
 
+    // ------------------------------------------------------------ koleksiyon, müzik, gündem, canlı
+    /** Douyin'in kendi sayfasının içinden (çerezleriyle) istek atıp JSON döndürür. */
+    private suspend fun fetchJson(url: String): JSONObject? {
+        val tag = "dyfetch:" + fetchSeq.incrementAndGet()
+        val waiter = CompletableDeferred<JSONObject?>()
+        fetchWaiters[tag] = waiter
+        val u = JSONObject.quote(rebase(url))
+        val t = JSONObject.quote(tag)
+        eval("""(function(){ var s = window.__dySend; if (!s) return 'nohook';
+            fetch($u, {credentials: 'include'}).then(function(r){ return r.text(); })
+              .then(function(x){ s($t, x); }).catch(function(e){ s($t, 'x'); }); return 'ok'; })()""")
+        val r = withTimeoutOrNull(45_000) { waiter.await() }
+        fetchWaiters.remove(tag)
+        return r
+    }
+
+    private suspend fun ensureDouyinPage() {
+        val cur = webView.url ?: ""
+        val base = TestHooks.baseUrl
+        val onSite = if (base != null) cur.startsWith(base) else (cur.startsWith("https://www.douyin.com") )
+        if (!onSite) {
+            goto("https://www.douyin.com/")
+            delay(2500)
+            waitIfBlocked()
+        }
+    }
+
+    override suspend fun collectList(kind: String, listId: String, limit: Int, onItems: (List<JSONObject>) -> Unit): ProfileResult =
+        withContext(Dispatchers.Main) {
+            ensureDouyinPage()
+            val result = ProfileResult()
+            val seen = HashSet<String>()
+            var cursor = 0L
+            var emptyPages = 0
+            val common = "device_platform=webapp&aid=6383&channel=channel_pc_web&pc_client_type=1" +
+                "&version_code=290100&version_name=29.1.0&cookie_enabled=true&platform=PC"
+            for (pageNo in 1 until 1000) {
+                if (cancel.get()) { result.reason = "cancel"; break }
+                while (isPaused() && !cancel.get()) delay(300)
+                val url = when (kind) {
+                    Links.MIX -> "https://www.douyin.com/aweme/v1/web/mix/aweme/?mix_id=$listId&cursor=$cursor&count=20&$common"
+                    Links.MUSIC -> "https://www.douyin.com/aweme/v1/web/music/aweme/?music_id=$listId&cursor=$cursor&count=20&$common"
+                    else -> "https://www.douyin.com/aweme/v1/web/channel/hotspot?count=20&refresh_index=$pageNo&$common"
+                }
+                val data = fetchJson(url)
+                if (data == null) {
+                    if (waitIfBlocked()) continue
+                    result.reason = "stalled"; break
+                }
+                val code = data.opt("status_code")
+                if (code != null && code != JSONObject.NULL && Media.toInt(code) != 0L) { result.reason = "stalled"; break }
+                val arr = data.optJSONArray("aweme_list")
+                val items = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+                val fresh = ArrayList<JSONObject>()
+                for (it0 in items) {
+                    var item = it0
+                    val aid = Media.awemeIdOf(item)
+                    if (aid.isEmpty() || aid in seen) continue
+                    if (limit > 0 && result.collected >= limit) break
+                    if (!Media.isGallery(item) && Media.chooseVideoUrls(item.optJSONObject("video") ?: JSONObject()) == null) {
+                        // gündem listesi video adreslerini şifreli verir: gönderinin kendi bilgisini iste
+                        val full = fetchJson("https://www.douyin.com/aweme/v1/web/aweme/detail/?aweme_id=$aid&$common")?.optJSONObject("aweme_detail")
+                        if (full != null && Media.awemeIdOf(full) == aid) item = full
+                        delay(300)
+                    }
+                    seen += aid
+                    result.collected++
+                    fresh += item
+                }
+                if (fresh.isNotEmpty()) {
+                    if (result.authorName.isEmpty()) {
+                        val first = fresh[0]
+                        if (kind == Links.MIX) {
+                            val mix = first.optJSONObject("mix_info")
+                            result.authorName = mix?.optString("mix_name") ?: ""
+                            result.reportedCount = Media.toInt(mix?.optJSONObject("statis")?.opt("updated_to_episode")).toInt()
+                        } else if (kind == Links.MUSIC) {
+                            result.authorName = first.optJSONObject("music")?.optString("title") ?: ""
+                        }
+                    }
+                    onItems(fresh)
+                    emptyPages = 0
+                } else emptyPages++
+                if (limit > 0 && result.collected >= limit) { result.reason = "limit"; break }
+                if (kind == HOT) {
+                    if (emptyPages >= 2 || pageNo >= 30) { result.reason = "end"; break }
+                    delay(800); continue
+                }
+                if (Media.toInt(data.opt("has_more")) == 0L) { result.reason = "end"; break }
+                val nxt = Media.toInt(data.opt("cursor"))
+                cursor = if (nxt > cursor) nxt else cursor + items.size
+                if (items.isEmpty()) { result.reason = "end"; break }
+                delay(800)
+            }
+            if (cancel.get()) throw CancelledException()
+            if (result.collected == 0 && result.reason == "end") result.reason = "empty"
+            result
+        }
+
+    override suspend fun liveRoom(webRid: String): LiveInfo = withContext(Dispatchers.Main) {
+        listener?.log("info", msg("browser.live_opening"))
+        val base = TestHooks.baseUrl
+        val page = if (base != null) "${base.trimEnd('/')}/$webRid" else "https://live.douyin.com/$webRid"
+        checkCancel()
+        goto(page)
+        delay(2000)
+        waitIfBlocked()
+        val api = "/webcast/room/web/enter/?aid=6383&app_name=douyin_web&live_id=1&device_platform=web&language=zh-CN" +
+            "&enter_from=web_live&browser_language=zh-CN&browser_platform=Win32&browser_name=Chrome&browser_version=120&web_rid=$webRid"
+        val data = fetchJson((if (base != null) base.trimEnd('/') else "https://live.douyin.com") + api)
+        val info = LiveInfo()
+        val d = data?.optJSONObject("data")
+        d?.optJSONObject("user")?.optString("nickname")?.let { info.nickname = it }
+        val room = d?.optJSONArray("data")?.optJSONObject(0)
+        if (room != null) {
+            info.status = room.optInt("status")
+            info.title = room.optString("title")
+            if (info.nickname.isEmpty()) info.nickname = room.optJSONObject("owner")?.optString("nickname") ?: ""
+            val flv = room.optJSONObject("stream_url")?.optJSONObject("flv_pull_url")
+            if (flv != null) for (k in flv.keys()) flv.optString(k).takeIf { it.isNotEmpty() }?.let { info.flv[k] = it }
+        }
+        info
+    }
+
     // ------------------------------------------------------------ iş
     override suspend fun prepare() {
         listener?.log("info", msg("browser.opened_mobile"))
@@ -288,12 +420,13 @@ class WebDouyin(private val webView: WebView, private val overlay: OverlayHost) 
         var private = false
         var knownRun = 0            // üst üste kaç bilinen gönderi görüldü
         var upToDate = false        // yeni gönderilerin sonuna gelindi
+        var datePassed = false      // tarih aralığının başından eski gönderilere gelindi
         var lastChange = SystemClock.elapsedRealtime()
     }
 
     override suspend fun collectProfile(
         secUid: String, limit: Int, onItems: (List<JSONObject>) -> Unit,
-        knownIds: Set<String>, stopAfterKnown: Int,
+        knownIds: Set<String>, stopAfterKnown: Int, stopBefore: Long,
     ): ProfileResult =
         withContext(Dispatchers.Main) {
             val idleMs = ((TestHooks.idleSeconds ?: 25.0) * 1000).toLong()
@@ -313,6 +446,10 @@ class WebDouyin(private val webView: WebView, private val overlay: OverlayHost) 
                         if (stopAfterKnown > 0 && st.knownRun >= stopAfterKnown) st.upToDate = true
                     } else {
                         st.knownRun = 0
+                    }
+                    if (stopBefore > 0 && Media.toInt(item.opt("is_top")) == 0L) {
+                        val ct = Media.toInt(item.opt("create_time"))
+                        if (ct in 1 until stopBefore) st.datePassed = true
                     }
                 }
                 if (fresh.isNotEmpty()) {
@@ -384,6 +521,7 @@ class WebDouyin(private val webView: WebView, private val overlay: OverlayHost) 
             if (cancel.get()) return "cancel"
             if (limit > 0 && st.order.size >= limit) return "limit"
             if (st.upToDate) return "up_to_date"
+            if (st.datePassed) return "date_end"
             if (st.hasMore == 0 && st.responses > 0) return "end"
             if (st.private && st.order.isEmpty()) return "private"
             if (st.reportedCount == 0 && now - st.lastChange > 6000) return "empty"
@@ -433,6 +571,7 @@ class WebDouyin(private val webView: WebView, private val overlay: OverlayHost) 
 
     companion object {
         const val POST_API = "/aweme/v1/web/aweme/post/"
+        const val HOT = "hot"
         const val DETAIL_API = "/aweme/v1/web/aweme/detail/"
         const val PROFILE_API = "/aweme/v1/web/user/profile/other/"
 
@@ -453,6 +592,7 @@ class WebDouyin(private val webView: WebView, private val overlay: OverlayHost) 
   } catch(e){}
   var want = function(u){ return /\/aweme\/v1\/web\/(aweme\/post|aweme\/detail|user\/profile\/other)\//.test(String(u||'')); };
   var send = function(url, text){ try { var s = String(url) + '\n' + text; $send; } catch(e){} };
+  window.__dySend = send;
   var of = window.fetch;
   if (of) {
     window.fetch = function(input, init){

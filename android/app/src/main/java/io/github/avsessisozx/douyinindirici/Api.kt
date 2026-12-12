@@ -66,7 +66,7 @@ class Api(private val host: ApiHost) {
 
             "/api/start" -> {
                 val mode = data?.optString("mode", "") ?: ""
-                if (mode != Engine.MODE_SINGLE && mode != Engine.MODE_PROFILE) return err(400, msg("server.choose_mode"))
+                if (mode != Engine.MODE_SINGLE && mode != Engine.MODE_PROFILE && mode != Engine.MODE_HOT) return err(400, msg("server.choose_mode"))
                 Core.saveSettings(Core.settings.merge(data?.optJSONObject("settings"), Core.languages()))
                 val linkText = data?.optString("link", "") ?: ""
                 val arr = data?.optJSONArray("links")

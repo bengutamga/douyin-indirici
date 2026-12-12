@@ -97,8 +97,48 @@ class MediaStoreSink(private val ctx: Context) : MediaSink {
         }
     }
 
+    /** Yazı dosyaları galeriye giremez: İndirilenler/Douyin/<klasör>/ altına yazılır. */
+    private fun textUri(relPath: String): Pair<Pair<String, String>, Uri?> {
+        val first = relPath.substringBefore('/')
+        val name = relPath.substringAfter('/', "").replace('/', '_').ifEmpty { first }
+        val dir = "$TEXT_BASE$first/"
+        val uri = try {
+            resolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns._ID),
+                "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME}=?", arrayOf(dir, name), null,
+            )?.use { c -> if (c.moveToFirst()) android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c.getLong(0)) else null }
+        } catch (e: Exception) { null }
+        return (dir to name) to uri
+    }
+
+    override fun readText(relPath: String): String? {
+        val (_, uri) = textUri(relPath)
+        uri ?: return null
+        return try { resolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } } catch (e: Exception) { null }
+    }
+
+    override fun writeText(relPath: String, text: String) {
+        val (dn, existing) = textUri(relPath)
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        if (existing != null) {
+            try {
+                resolver.openOutputStream(existing, "wt")?.use { it.write(bytes) }
+                return
+            } catch (e: Exception) { /* başka kurulumun dosyası olabilir: yenisini yaz */ }
+        }
+        val mime = if (dn.second.endsWith(".csv")) "text/csv" else "text/plain"
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, dn.second)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, dn.first)
+        }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw java.io.IOException("MediaStore insert failed")
+        resolver.openOutputStream(uri, "w")?.use { it.write(bytes) }
+    }
+
     companion object {
         const val BASE = "DCIM/Douyin/"
+        const val TEXT_BASE = "Download/Douyin/"
     }
 }
 
@@ -118,6 +158,14 @@ class FileSink(private val base: File) : MediaSink {
             val f = File(stem.parentFile, stem.name + e)
             if (f.isFile && f.lastModified() / 1000 != epochSec) f.setLastModified(epochSec * 1000)
         }
+    }
+
+    override fun readText(relPath: String): String? = File(base, relPath).takeIf { it.isFile }?.readText(Charsets.UTF_8)
+
+    override fun writeText(relPath: String, text: String) {
+        val f = File(base, relPath)
+        f.parentFile?.mkdirs()
+        f.writeBytes(text.toByteArray(Charsets.UTF_8))
     }
 
     override fun begin(relStem: String, ext: String, mime: String): PendingFile {

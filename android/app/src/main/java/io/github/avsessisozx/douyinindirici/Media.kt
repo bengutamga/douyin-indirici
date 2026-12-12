@@ -35,6 +35,9 @@ object Media {
     ) {
         val files = mutableListOf<MediaFile>()
         var skippedReason: Msg? = null
+        var likes = 0L
+        var comments = 0L
+        var shares = 0L
         val stem: String get() = Naming.postStem(awemeId, desc, createTime)
     }
 
@@ -321,6 +324,9 @@ object Media {
             authorSecUid = secUid,
             isGallery = isGallery(item),
         )
+        item.optJSONObject("statistics")?.let { st ->
+            post.likes = toInt(st.opt("digg_count")); post.comments = toInt(st.opt("comment_count")); post.shares = toInt(st.opt("share_count"))
+        }
         val stem = post.stem
 
         if (post.isGallery) {

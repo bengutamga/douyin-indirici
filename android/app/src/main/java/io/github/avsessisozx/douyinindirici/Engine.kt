@@ -51,10 +51,19 @@ interface DouyinWeb {
     suspend fun collectProfile(
         secUid: String, limit: Int, onItems: (List<JSONObject>) -> Unit,
         knownIds: Set<String> = emptySet(), stopAfterKnown: Int = 0,
+        /** > 0 ise bu tarihten (epoch sn) eski, başa sabitlenmemiş gönderi görülünce tarama biter ("date_end"). */
+        stopBefore: Long = 0,
     ): ProfileResult
     suspend fun loginSession()
     fun cookiesFor(url: String): String?
+    /** Koleksiyonun (Links.MIX), müziğin (Links.MUSIC) ya da gündemin ("hot") videolarını sayfa sayfa toplar. */
+    suspend fun collectList(kind: String, listId: String, limit: Int, onItems: (List<JSONObject>) -> Unit): ProfileResult
+    /** Canlı yayın odasının durumu ve yayın adresleri (status 2 = yayında). */
+    suspend fun liveRoom(webRid: String): LiveInfo
 }
+
+class LiveInfo(var status: Int = 0, var title: String = "", var nickname: String = "",
+               val flv: LinkedHashMap<String, String> = LinkedHashMap())
 
 /** Windows sürümündeki engine.py'nin karşılığı. Arayüz snapshot() ile durumu okur. */
 class Engine(
@@ -110,6 +119,14 @@ class Engine(
     @Volatile var queueFailed = 0; private set     // açılamayan / hata veren link sayısı
     val currentBytes = AtomicLong()
     val currentTotal = AtomicLong()
+    @Volatile var liveRecording = false; private set
+    @Volatile var liveSeconds = 0L; private set
+    val liveBytes = AtomicLong()
+    private var liveFiles = 0
+    @Volatile private var dateFrom = 0L
+    @Volatile private var dateTo = 0L
+    /** klasör -> (kimlik -> satır): iş bitince bilgi.csv'ye yazılır. */
+    private val infoRows = LinkedHashMap<String, LinkedHashMap<String, List<String>>>()
 
     private val logs = ArrayList<JSONObject>()
     private var logOffset = 0
@@ -121,6 +138,8 @@ class Engine(
         queueTotal = 0; queueIndex = 0; queueFailed = 0
         for (a in listOf(foundPosts, postsDone, postsSkipped, postsKnown, filesTotal, filesDone, filesSkipped, filesFailed)) a.set(0)
         currentBytes.set(0); currentTotal.set(0)
+        liveRecording = false; liveSeconds = 0; liveBytes.set(0); liveFiles = 0
+        synchronized(infoRows) { infoRows.clear() }
         synchronized(lock) {
             logOffset += logs.size
             logs.clear()
@@ -176,6 +195,9 @@ class Engine(
             .put("queue_total", queueTotal)
             .put("queue_index", queueIndex)
             .put("queue_failed", queueFailed)
+            .put("live_recording", liveRecording)
+            .put("live_seconds", liveSeconds)
+            .put("live_bytes", liveBytes.get())
             .put("files_total", filesTotal.get())
             .put("files_done", filesDone.get())
             .put("files_skipped", filesSkipped.get())
@@ -195,7 +217,7 @@ class Engine(
         }
         val cleaned = jobIn.links.filter { it.isNotBlank() }
         val job = if (cleaned.size == 1) jobIn.copy(link = cleaned[0], links = emptyList()) else jobIn.copy(links = cleaned)
-        if (job.mode != MODE_LOGIN && job.mode != MODE_RETRY && job.links.isEmpty()) {
+        if (job.mode != MODE_LOGIN && job.mode != MODE_RETRY && job.mode != MODE_HOT && job.links.isEmpty()) {
             val p = Links.parse(job.link)
             if (!p.ok) return p.error
             if (job.mode == MODE_SINGLE && p.kind == Links.PROFILE) return msg("engine.single_needs_post")
@@ -251,6 +273,9 @@ class Engine(
         soundOn = settings.sound
         if (job.mode == MODE_SINGLE && job.links.isEmpty()) settings = settings.copy(content = Media.CONTENT_ALL, limit = 0)
         if (job.update) settings = settings.copy(history = true, limit = 0)   // "yenileri indir" geçmiş olmadan çalışamaz
+        if (job.mode == MODE_HOT && settings.limit == 0) settings = settings.copy(limit = HOT_DEFAULT_LIMIT)
+        dateFrom = SettingsValues.dateStart(settings.dateFrom)
+        dateTo = SettingsValues.dateEnd(settings.dateTo)
         var web: DouyinWeb? = null
         try {
             web = webProvider() ?: throw DouyinError(msg("android.no_window"))
@@ -315,7 +340,9 @@ class Engine(
 
     private suspend fun downloadJob(web: DouyinWeb, job: Job, s: SettingsValues, cancel: AtomicBoolean) {
         val sink = sinkFactory()
-        if (job.links.isEmpty()) {
+        if (job.mode == MODE_HOT) {
+            downloadList(web, sink, HOT, "", s, cancel)
+        } else if (job.links.isEmpty()) {
             downloadOne(web, sink, job.link, job.mode, s, cancel, queued = false)
         } else {
             queueTotal = job.links.size
@@ -341,6 +368,8 @@ class Engine(
             author = ""
         }
 
+        writeInfo(sink)
+        if (liveFiles > 0 && job.links.isEmpty()) { finishLive(); return }
         if (cancel.get()) { finishStopped(); return }
         if (failed.isNotEmpty()) {
             log("info", msg("engine.retrying", "n" to failed.size))
@@ -367,6 +396,8 @@ class Engine(
         if (queued && first.kind == Links.PROFILE) mode = MODE_PROFILE      // listede profil linki varsa profil indirilir
         val parsed = web.resolve(first)
         if (queued && mode == MODE_SINGLE && parsed.kind == Links.PROFILE) mode = MODE_PROFILE
+        if (parsed.kind in Links.LIST_KINDS) { downloadList(web, sink, parsed.kind!!, parsed.listId, s0, cancel); return }
+        if (parsed.kind == Links.LIVE) { recordLive(web, sink, parsed.listId, cancel); return }
         val s = if (mode == MODE_SINGLE) s0.copy(content = Media.CONTENT_ALL, limit = 0) else s0
         val queue = Channel<Media.Post?>(Channel.UNLIMITED)
         val pool = DownloadPool(this, web, sink, cancel, s)
@@ -405,7 +436,7 @@ class Engine(
                             if (h.wasScanned(secUid)) stopKnown = KNOWN_STOP
                         }
                     }
-                    val result = web.collectProfile(secUid, s.limit, { items -> enqueue(queue, items, s) }, known, stopKnown)
+                    val result = web.collectProfile(secUid, s.limit, { items -> enqueue(queue, items, s) }, known, stopKnown, dateFrom)
                     collecting = false
                     if (result.authorName.isNotEmpty() && author.isEmpty()) author = result.authorName
                     reportProfile(result)
@@ -479,6 +510,7 @@ class Engine(
             }
             "limit" -> log("info", msg("engine.limit_reached", "n" to r.collected))
             "up_to_date" -> log("ok", msg("engine.up_to_date", "n" to r.collected))
+            "date_end" -> log("ok", msg("engine.date_end", "n" to r.collected))
             "end", "stalled" -> {
                 if (r.reason == "end" && r.secUid.isNotEmpty()) history?.setScanned(r.secUid, r.authorName.ifEmpty { author })
                 if (r.reportedCount > 0) log("ok", msg("engine.profile_scanned_total", "n" to r.collected, "total" to r.reportedCount))
@@ -497,6 +529,10 @@ class Engine(
                 postsKnown.incrementAndGet()
                 continue
             }
+            if (post.createTime > 0 && ((dateFrom > 0 && post.createTime < dateFrom) || (dateTo > 0 && post.createTime > dateTo))) {
+                postsSkipped.incrementAndGet()      // tarih aralığı dışında (sessizce: profilde çok olabilir)
+                continue
+            }
             val reason = post.skippedReason
             if (reason != null) {
                 postsSkipped.incrementAndGet()
@@ -506,6 +542,159 @@ class Engine(
             filesTotal.addAndGet(post.files.size)
             queue.trySend(post)
         }
+    }
+
+    // ------------------------------------------------------------ koleksiyon, müzik, gündem
+    private suspend fun downloadList(web: DouyinWeb, sink: MediaSink, kind: String, listId: String, s: SettingsValues, cancel: AtomicBoolean) {
+        phase = "collecting"
+        collecting = true
+        log("info", msg(when (kind) { Links.MIX -> "engine.mix_start"; Links.MUSIC -> "engine.music_start"; else -> "engine.hot_start" }))
+        val queue = Channel<Media.Post?>(Channel.UNLIMITED)
+        val pool = DownloadPool(this, web, sink, cancel, s)
+        if (kind == HOT) pool.dest = "Gündem " + SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
+        val n = if (workers > 0) workers else s.parallel
+        coroutineScope {
+            val ws = List(n) { launch(Dispatchers.IO) { pool.worker(queue) } }
+            try {
+                val result = web.collectList(kind, listId, s.limit) { items ->
+                    if (pool.dest.isEmpty() && items.isNotEmpty()) {
+                        // klasör adı ilk sayfadan belli olur. Galeride her klasör bir albüm: tek seviye.
+                        val first = items[0]
+                        if (kind == Links.MIX) {
+                            val name = first.optJSONObject("mix_info")?.optString("mix_name") ?: ""
+                            pool.dest = "合集 " + Naming.sanitize(name, 50, listId)
+                            author = name
+                        } else {
+                            val name = first.optJSONObject("music")?.optString("title") ?: ""
+                            pool.dest = "Müzik " + Naming.sanitize(name, 50, listId)
+                            author = name
+                        }
+                    }
+                    enqueue(queue, items, s)
+                }
+                collecting = false
+                if (result.reason == "empty") throw DouyinError(msg("engine.list_empty"))
+                if (result.reason == "stalled" && result.collected == 0) throw DouyinError(msg("engine.no_list"))
+                if (result.reportedCount > 0) log("ok", msg("engine.list_found_total", "n" to result.collected, "total" to result.reportedCount))
+                else log("ok", msg("engine.list_found", "n" to result.collected))
+            } catch (e: Throwable) {
+                collecting = false
+                ws.forEach { it.cancel() }
+                throw e
+            }
+            repeat(n) { queue.send(null) }
+            phase = "downloading"
+            ws.joinAll()
+        }
+    }
+
+    // ------------------------------------------------------------ bilgi tablosu
+    internal fun noteInfo(folder: String, post: Media.Post) {
+        val row = listOf(
+            post.awemeId,
+            if (post.createTime > 0) SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(Date(post.createTime * 1000)) else "",
+            post.desc.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" "),
+            post.likes.toString(), post.comments.toString(), post.shares.toString(),
+            "https://www.douyin.com/${if (post.isGallery) "note" else "video"}/${post.awemeId}",
+            post.files.joinToString(";") { it.relStem.substringAfterLast('/') },
+        )
+        synchronized(infoRows) { infoRows.getOrPut(folder) { LinkedHashMap() }[post.awemeId] = row }
+    }
+
+    private fun writeInfo(sink: MediaSink) {
+        val all = synchronized(infoRows) { LinkedHashMap(infoRows).also { infoRows.clear() } }
+        for ((folder, rows) in all) {
+            val path = "$folder/$INFO_NAME"
+            val merged = LinkedHashMap<String, List<String>>()
+            try {
+                sink.readText(path)?.removePrefix("\uFEFF")?.let { old ->
+                    for (line in Csv.parse(old)) if (line.isNotEmpty() && line[0] != INFO_HEADER[0]) merged[line[0]] = line
+                }
+            } catch (e: Exception) { }
+            merged.putAll(rows)
+            val sb = StringBuilder("\uFEFF")
+            sb.append(Csv.line(INFO_HEADER))
+            for (r in merged.values.sortedByDescending { it.getOrElse(1) { "" } }) sb.append(Csv.line(r))
+            try { sink.writeText(path, sb.toString()) } catch (e: Exception) {
+                log("warn", msg("engine.info_failed", "error" to (e.message ?: e.javaClass.simpleName)))
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ canlı yayın
+    private suspend fun recordLive(web: DouyinWeb, sink: MediaSink, webRid: String, cancel: AtomicBoolean) {
+        phase = "collecting"
+        var info = web.liveRoom(webRid)
+        val name = info.nickname.ifEmpty { webRid }
+        author = name
+        if (info.status != 2 || info.flv.isEmpty()) throw DouyinError(msg("engine.live_offline", "name" to name))
+        val folder = "Canlı " + Media.authorFolder(name, webRid)
+        folder.also { setFolder(MediaStoreSink.BASE + it) }
+        val stem = SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.ROOT).format(Date()) + "_" +
+            Naming.sanitize(info.title.ifEmpty { name }, 40, "canli")
+        val headers = mapOf("User-Agent" to web.userAgent, "Referer" to "https://live.douyin.com/")
+        log("info", msg("engine.live_start", "name" to name, "title" to info.title))
+        phase = "downloading"
+        liveRecording = true
+        val started = System.currentTimeMillis()
+        var part = 1
+        try {
+            while (!cancel.get()) {
+                val url = LIVE_QUALITIES.firstNotNullOfOrNull { info.flv[it] } ?: info.flv.values.first()
+                val rel = "$folder/$stem" + (if (part > 1) "_$part" else "")
+                val got = kotlinx.coroutines.withContext(Dispatchers.IO) { streamTo(sink, url, rel, headers, started, cancel) }
+                if (got > 0) { liveFiles++; filesDone.incrementAndGet() }
+                if (cancel.get()) break
+                info = web.liveRoom(webRid)        // akış koptu: yayın sürüyor mu?
+                if (info.status != 2 || info.flv.isEmpty()) { log("info", msg("engine.live_ended")); break }
+                part++
+                if (part > 50) break
+                log("warn", msg("engine.live_reconnect"))
+            }
+        } finally {
+            liveRecording = false
+            current = ""
+        }
+    }
+
+    private fun streamTo(sink: MediaSink, url: String, rel: String, headers: Map<String, String>, started: Long, cancel: AtomicBoolean): Long {
+        var written = 0L
+        var pending: PendingFile? = null
+        try {
+            val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            conn.connectTimeout = 30_000; conn.readTimeout = 30_000
+            for ((k, v) in headers) conn.setRequestProperty(k, v)
+            if (conn.responseCode !in 200..299) { conn.disconnect(); return 0 }
+            val p = sink.begin(rel, ".flv", "video/x-flv")
+            pending = p
+            current = rel.substringAfterLast('/') + ".flv"
+            conn.inputStream.use { input ->
+                val buf = ByteArray(256 * 1024)
+                while (!cancel.get()) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    p.stream.write(buf, 0, n)
+                    written += n
+                    liveBytes.addAndGet(n.toLong())
+                    currentBytes.set(liveBytes.get())
+                    liveSeconds = (System.currentTimeMillis() - started) / 1000
+                }
+            }
+            conn.disconnect()
+        } catch (e: Exception) {
+            logText("debug", "canlı akış: ${e.message}")
+        }
+        val p = pending ?: return 0
+        if (written > 0) { try { p.commit()?.let { setLastLocation(it) } } catch (e: Exception) { p.abort(); return 0 } }
+        else p.abort()
+        return written
+    }
+
+    private fun finishLive() {
+        phase = "done"
+        summary = msg("summary.live", "n" to liveFiles, "mb" to String.format(Locale.ROOT, "%.1f", liveBytes.get() / 1048576.0),
+            "minutes" to String.format(Locale.ROOT, "%.1f", liveSeconds / 60.0))
+        log("ok", summary!!)
     }
 
     internal fun currentSecUid(): String = jobSecUid
@@ -518,6 +707,12 @@ class Engine(
         const val MODE_PROFILE = "profile"
         const val MODE_LOGIN = "login"
         const val MODE_RETRY = "retry"
+        const val MODE_HOT = "hot"     // gündemdeki videolar (link gerekmez)
+        const val HOT = "hot"
+        const val HOT_DEFAULT_LIMIT = 50
+        const val INFO_NAME = "bilgi.csv"
+        val INFO_HEADER = listOf("kimlik", "tarih", "açıklama", "beğeni", "yorum", "paylaşım", "link", "dosyalar")
+        val LIVE_QUALITIES = listOf("FULL_HD1", "HD1", "SD1", "SD2", "LD")
         const val KNOWN_STOP = 10      // üst üste bu kadar bilinen gönderi görünce "yenilerin sonu" sayılır
     }
 }
@@ -530,6 +725,9 @@ class DownloadPool(
     private val cancel: AtomicBoolean,
     private val settings: SettingsValues,
 ) {
+    /** Doluysa dosyalar yazar klasörü yerine bu klasöre iner (koleksiyon, müzik, gündem). */
+    @Volatile var dest: String = ""
+
     private fun headers(url: String): Map<String, String> {
         val h = linkedMapOf(
             "User-Agent" to web.userAgent,
@@ -550,7 +748,7 @@ class DownloadPool(
     }
 
     private suspend fun downloadPost(post: Media.Post) {
-        val folder = Media.authorFolder(post.authorName.ifEmpty { eng.author }, post.authorSecUid)
+        val folder = dest.ifEmpty { Media.authorFolder(post.authorName.ifEmpty { eng.author }, post.authorSecUid) }
         eng.setFolder(MediaStoreSink.BASE + folder)
         val results = mutableListOf<String>()
         for (media in post.files) {
@@ -564,6 +762,12 @@ class DownloadPool(
             eng.failed[post.awemeId] = Engine.Failed(failedN, post.stem)
         } else if (results.isNotEmpty()) {
             eng.failed.remove(post.awemeId)
+            if (settings.captionTxt && post.desc.isNotBlank()) {
+                val rel = post.files.firstOrNull()?.relStem ?: post.stem
+                val name = if (post.isGallery) rel.substringBeforeLast('/') + "/açıklama.txt" else "$rel.txt"
+                try { if (sink.readText("$folder/$name") == null) sink.writeText("$folder/$name", post.desc.trim() + "\n") } catch (e: Exception) { }
+            }
+            if (settings.infoCsv) eng.noteInfo(folder, post)
             try { eng.history?.mark(eng.currentSecUid().ifEmpty { post.authorSecUid }, post.awemeId, post.authorName) } catch (e: Throwable) { }
         }
         if (results.isNotEmpty() && results.none { it == "failed" }) {

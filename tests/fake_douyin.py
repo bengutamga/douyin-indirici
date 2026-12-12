@@ -264,6 +264,10 @@ class FakeDouyin:
                     return self.send(200, PROFILE_PAGE.replace("__SEC__", real).replace("__DECOYS__", DECOYS),
                                      "text/html; charset=utf-8")
 
+                if path == "/live-reset":
+                    fake.live_streams = 0
+                    return self.send(200, "ok", "text/plain")
+
                 if path == "/captcha-reset":
                     fake.captcha_passed = False
                     return self.send(200, "{}", "application/json")

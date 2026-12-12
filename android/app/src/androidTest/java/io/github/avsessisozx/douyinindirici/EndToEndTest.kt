@@ -424,7 +424,7 @@ class EndToEndTest {
     @Test
     fun m_severalLinksInOrder() {
         launch()
-        setLink("https://www.douyin.com/video/7400000000000000003\nhttps://www.douyin.com/music/1\nhttps://www.douyin.com/user/$okProfile")
+        setLink("https://www.douyin.com/video/7400000000000000003\nhttps://www.douyin.com/music/x\nhttps://www.douyin.com/user/$okProfile")
         assertTrue(jsText("document.getElementById('detect').textContent").contains("3 satırdan 1 tanesi"))
         assertEquals("true", js("document.getElementById('mode-single').checked"))
         setSelect("limit", "2")
@@ -437,5 +437,56 @@ class EndToEndTest {
         assertTrue(f.toString(), f.any { it.startsWith("SSR作者/") })
         assertTrue(f.toString(), f.any { it.startsWith("Sahte Kişi/") })
         screenshot("16_coklu_link_bitti")
+    }
+
+    @Test
+    fun n_collectionWithCaptionAndTableThenTrending() {
+        launch()
+        setLink("https://www.douyin.com/collection/7500000000000000001")
+        assertTrue(jsText("document.getElementById('detect').textContent").contains("Koleksiyon"))
+        assertEquals("true", js("document.getElementById('mode-profile').checked"))
+        assertEquals("true", js("document.getElementById('mode-single').disabled"))
+        js("document.getElementById('adv').open = true, true")
+        clickId("caption-txt"); clickId("info-csv")
+        screenshot("17_koleksiyon")
+        var snap = startAndWait()
+        assertEquals(logs(snap), "done", snap.getString("phase"))
+        var f = files()
+        assertEquals(f.toString(), 7, f.count { it.startsWith("合集 Sahte Koleksiyon/") && it.endsWith(".mp4") })
+        assertEquals(f.toString(), 7, f.count { it.endsWith(".txt") })
+        val csv = File(out, "合集 Sahte Koleksiyon/bilgi.csv").readText()
+        assertEquals(csv, 8, csv.trim().split("\r\n").size)
+        screenshot("18_koleksiyon_bitti")
+        // Gündem düğmesi: link gerekmez
+        setSelect("limit", "10")
+        clickId("hot")
+        assertTrue("gündem başlamadı", waitUntil(10_000) { Core.engine.running })
+        val end = System.currentTimeMillis() + 120_000
+        while (Core.engine.running && System.currentTimeMillis() < end) Thread.sleep(300)
+        snap = Core.engine.snapshot(0)
+        assertEquals(logs(snap), "done", snap.getString("phase"))
+        f = files()
+        assertEquals(f.toString(), 10, f.count { it.startsWith("Gündem ") && it.endsWith(".mp4") })
+        screenshot("19_gundem_bitti")
+    }
+
+    @Test
+    fun o_liveRecording() {
+        val c = java.net.URL("$base/live-reset").openConnection() as java.net.HttpURLConnection
+        try { c.responseCode } finally { c.disconnect() }
+        launch()
+        setLink("https://live.douyin.com/640000000001")
+        assertEquals("true", js("document.getElementById('mode-single').checked"))
+        var shot = false
+        val snap = startAndWait(90_000) {
+            if (!shot && Core.engine.liveBytes.get() > 100_000) { screenshot("20_canli_kayit"); shot = true }
+        }
+        assertEquals(logs(snap), "done", snap.getString("phase"))
+        assertEquals(logs(snap), "summary.live", snap.getJSONObject("summary").getString("key"))
+        val flv = out.walkTopDown().filter { it.isFile && it.name.endsWith(".flv") }.toList()
+        assertEquals(files().toString(), 1, flv.size)
+        assertTrue(flv[0].length() > 300_000)
+        assertTrue(jsText("document.getElementById('sub').textContent").startsWith("Canlı yayın kaydedildi"))
+        screenshot("21_canli_bitti")
     }
 }

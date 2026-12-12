@@ -11,12 +11,17 @@ object Links {
     const val PROFILE = "profile"
     const val POST = "post"
     const val SHORT = "short"
+    const val MIX = "mix"
+    const val MUSIC = "music"
+    const val LIVE = "live"
+    val LIST_KINDS = setOf(MIX, MUSIC)
 
     data class Parsed(
         val kind: String?,
         val url: String = "",
         val awemeId: String = "",
         val secUid: String = "",
+        val listId: String = "",
         val error: Msg? = null,
     ) {
         val ok: Boolean get() = kind != null
@@ -24,6 +29,9 @@ object Links {
             PROFILE -> msg("link.profile_detected")
             POST -> msg("link.post_detected")
             SHORT -> msg("link.short_detected")
+            MIX -> msg("link.mix_detected")
+            MUSIC -> msg("link.music_detected")
+            LIVE -> msg("link.live_detected")
             else -> error ?: msg("link.no_target")
         }
     }
@@ -92,7 +100,11 @@ object Links {
             return Parsed(SHORT, url = url)
         }
         if (host == "live.douyin.com" || "/live/" in path || path.startsWith("/follow/live")) {
-            return Parsed(null, error = msg("link.live"))
+            Regex("/(\\d{6,20})(?:[/?#]|$)").find(path)?.let { m ->
+                val rid = m.groupValues[1]
+                return Parsed(LIVE, url = "https://live.douyin.com/$rid", listId = rid)
+            }
+            return Parsed(null, error = msg("link.live_no_room"))
         }
 
         var modalId = firstQuery(qs, "modal_id")
@@ -126,6 +138,14 @@ object Links {
             }
         }
 
+        Regex("^/(?:share/)?(?:collection|mix(?:/detail)?)/(\\d+)").find(path)?.let { m ->
+            val id = m.groupValues[1]
+            return Parsed(MIX, url = "https://www.douyin.com/collection/$id", listId = id)
+        }
+        Regex("^/(?:share/)?music/(\\d+)").find(path)?.let { m ->
+            val id = m.groupValues[1]
+            return Parsed(MUSIC, url = "https://www.douyin.com/music/$id", listId = id)
+        }
         if (Regex("^/(?:collection|mix)/").containsMatchIn(path)) return Parsed(null, error = msg("link.collection"))
         if (path.startsWith("/music/")) return Parsed(null, error = msg("link.music"))
         return Parsed(null, error = msg("link.no_target"))
