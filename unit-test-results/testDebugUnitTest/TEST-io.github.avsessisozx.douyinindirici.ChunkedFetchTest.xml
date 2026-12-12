@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="io.github.avsessisozx.douyinindirici.ChunkedFetchTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-12T16:44:14.525Z" hostname="ip-10-0-142-90" time="0.123">
+  <properties/>
+  <testcase name="serverWithoutRangesFallsBackToSingleStream" classname="io.github.avsessisozx.douyinindirici.ChunkedFetchTest" time="0.064"/>
+  <testcase name="singleConnectionMode" classname="io.github.avsessisozx.douyinindirici.ChunkedFetchTest" time="0.015"/>
+  <testcase name="chunkedDownloadIsIdentical" classname="io.github.avsessisozx.douyinindirici.ChunkedFetchTest" time="0.044"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
