@@ -42,6 +42,13 @@ class SharedVectorsTest {
             assertEquals(c.getString("aweme_id"), p.awemeId)
             assertEquals(c.getString("sec_uid"), p.secUid)
         }
+        val splits = data.getJSONArray("split")
+        for (i in 0 until splits.length()) {
+            val c = splits.getJSONObject(i)
+            val want = c.getJSONArray("output").let { arr -> List(arr.length()) { arr.getString(it) } }
+            assertEquals(c.getString("input"), want, Links.split(c.getString("input")))
+        }
+        assert(splits.length() > 3)
         assert(checked > 20)
     }
 

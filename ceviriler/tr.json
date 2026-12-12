@@ -1,12 +1,11 @@
 {
   "_language_name": "Türkçe",
-
   "ui.app_title": "Douyin İndirici",
   "ui.lead": "Douyin'deki videoları ve resimleri indirir. Hesap gerekmez.",
   "ui.step1_title": "Linki yapıştır",
   "ui.link_placeholder": "https://www.douyin.com/user/… ya da /video/…",
   "ui.paste": "Yapıştır",
-  "ui.detect_hint": "Profil linki ya da tek video/gönderi linki olabilir. Uygulamadan kopyalanan paylaşım metni de olur.",
+  "ui.detect_hint": "Profil linki ya da tek video/gönderi linki olabilir. Uygulamadan kopyalanan paylaşım metni de olur. Birden çok linki alt alta yapıştırırsan sırayla iner.",
   "ui.paste_hint_desktop": "Kutuya tıklayıp Ctrl+V ile yapıştır.",
   "ui.paste_hint_mobile": "Kutuya basılı tut ve Yapıştır'ı seç.",
   "ui.step2_title": "Ne indirilsin?",
@@ -73,13 +72,11 @@
   "ui.show_verification": "Doğrulamayı aç",
   "ui.overlay_done": "Bitti",
   "ui.confirm_leave": "İndirme sürüyor. Çıkarsan durur.",
-
   "summary.done": "{n} dosya indirildi",
   "summary.skipped": "{n} dosya zaten vardı",
   "summary.failed": "{n} dosya inemedi",
   "summary.unmatched": "{n} gönderi seçimine uymadığı için atlandı",
   "summary.wrap": "Bitti: {parts}.",
-
   "link.empty": "Önce bir Douyin linki yapıştır.",
   "link.tiktok": "Bu bir TikTok linki. Bu program sadece Douyin (douyin.com) linkleriyle çalışır.",
   "link.not_found": "Metinde Douyin linki bulunamadı. Adres çubuğundaki linki kopyalayıp yapıştır.",
@@ -94,7 +91,6 @@
   "link.profile_detected": "Profil linki algılandı.",
   "link.post_detected": "Tek gönderi linki algılandı.",
   "link.short_detected": "Kısa link algılandı. Açıldığında video mu profil mi olduğu anlaşılacak.",
-
   "engine.already_running": "Zaten bir indirme sürüyor.",
   "engine.single_needs_post": "Bu bir profil linki. Tek gönderi indirmek için videonun kendi linkini yapıştır ya da 'Profilin tamamı'nı seç.",
   "engine.stopping": "Durduruluyor…",
@@ -120,12 +116,10 @@
   "engine.downloaded_gallery": "İndirildi (resim): {name}",
   "engine.download_failed": "İnemedi: {name} — {error}",
   "engine.already_had": "Zaten vardı: {name}",
-
   "skip.gallery_video_only": "resimli gönderi, sadece video seçili",
   "skip.video_image_only": "video, sadece resim seçili",
   "skip.no_image": "resim adresi bulunamadı",
   "skip.no_video": "video adresi bulunamadı; silinmiş, gizli ya da ücretli olabilir",
-
   "fetch.no_url": "İndirilecek adres yok.",
   "fetch.html_page": "Sunucu dosya yerine sayfa döndürdü (erişim engeli olabilir).",
   "fetch.http": "Sunucu hata verdi (HTTP {code}).",
@@ -133,7 +127,6 @@
   "fetch.incomplete": "İndirme yarıda kesildi.",
   "fetch.connection": "Bağlantı sorunu: {reason}",
   "fetch.write": "Dosya yazılamadı: {error}",
-
   "browser.load_failed": "Tarayıcı bileşeni yüklenemedi: {error}",
   "browser.none": "Hiçbir tarayıcı açılamadı. Edge'in kurulumu bozuk olabilir ve yedek tarayıcı da indirilemedi. İnternet bağlantını kontrol edip programı yeniden aç. Ayrıntı: {detail}",
   "browser.edge_broken": "Bilgisayardaki Edge'in kurulumu eksik görünüyor (yarım kalmış güncelleme). Başka tarayıcı kullanılacak.",
@@ -157,22 +150,18 @@
   "browser.dom_fallback": "Liste doğrudan alınamadı; {n} gönderi tek tek açılacak.",
   "browser.login_open": "Douyin açıldı. Giriş yapabilirsin (isteğe bağlı). Bitince tarayıcı penceresini kapat.",
   "browser.login_open_mobile": "Douyin açıldı. Giriş yapabilirsin (isteğe bağlı). Bitince 'Bitti'ye bas.",
-
   "chromium.downloading": "Programın kendi tarayıcısı indiriliyor (yaklaşık 150 MB, sadece ilk seferde). Birkaç dakika sürebilir…",
   "chromium.done": "Tarayıcı bileşeni indirildi.",
   "chromium.failed": "Tarayıcı bileşeni indirilemedi. İnternet bağlantını kontrol et. {detail}",
-
   "server.bad_request": "Geçersiz istek.",
   "server.choose_mode": "Ne indirileceğini seç.",
   "server.no_folder_dialog": "Klasör seçme penceresi sadece Windows'ta var. Yolu kutuya yazabilirsin.",
   "server.no_folder": "Klasör yok.",
   "server.unknown": "Bilinmeyen istek.",
   "server.folder_dialog_title": "İndirilenlerin kaydedileceği klasörü seç",
-
   "app.edge_broken_box": "Bilgisayarındaki Edge'in kurulumu bozuk görünüyor (yarım kalmış güncelleme olabilir).\n\nProgram kendi tarayıcısını indiriyor (yaklaşık 150 MB, sadece bu sefer). Birkaç dakika içinde pencere kendiliğinden açılacak.",
   "app.download_failed_box": "Tarayıcı bileşeni indirilemedi. İnternet bağlantını kontrol edip programı yeniden aç.",
   "app.window_failed_box": "Pencere açılamadı. Tarayıcında şu adresi aç: {url}",
-
   "android.notif_channel": "İndirmeler",
   "android.notif_title": "Douyin İndirici",
   "android.notif_collecting": "Gönderiler bulunuyor: {n}",
@@ -183,9 +172,7 @@
   "android.notif_captcha": "Douyin doğrulama istiyor. Uygulamayı aç.",
   "android.no_window": "Uygulama ekranı kapalı. Uygulamayı açıp tekrar dene.",
   "android.no_gallery_app": "Galeri uygulaması açılamadı. İnenler Galeri › Douyin klasöründe.",
-
   "browser.popup_closed": "Giriş penceresi kapatıldı.",
-
   "engine.paused": "Duraklatıldı. Devam et'e basınca kaldığı yerden sürer.",
   "engine.resumed": "Devam ediliyor.",
   "engine.retrying": "İnemeyen {n} gönderi yeniden deneniyor…",
@@ -215,7 +202,37 @@
   "ui.chunks_label": "Dosya başına bağlantı",
   "ui.chunks_hint": "Douyin sunucuları uzak olduğu için tek bağlantı yavaş kalabilir. Fazlası hızlandırır; çok yüksek olursa Douyin yavaşlatabilir.",
   "ui.sound_label": "Doğrulama (bulmaca) çıkınca ses çal",
-
   "ui.count_known": "Geçmişte vardı",
-  "ui.history_sure": "Silmek için aynı düğmeye tekrar bas."
+  "ui.history_sure": "Silmek için aynı düğmeye tekrar bas.",
+  "link.multi_detected": "{n} link algılandı: {profiles} profil, {posts} gönderi. Sırayla indirilecek.",
+  "link.multi_detected_bad": "{n} satırdan {bad} tanesi Douyin linki değil, atlanacak. Kalanlar sırayla indirilecek: {profiles} profil, {posts} gönderi.",
+  "link.multi_none": "Yapıştırılan {n} satırın hiçbiri Douyin linki değil.",
+  "ui.mode_single_desc_multi": "Gönderi linkleri tek tek iner; profil linklerinde profilin tamamı iner",
+  "ui.mode_profile_desc_multi": "Her linkteki kişinin bütün gönderileri",
+  "ui.queue_prefix": "[{i}/{n}] ",
+  "engine.queue_start": "{n} link sırayla indirilecek.",
+  "engine.queue_item": "[{i}/{n}] Başlıyor: {link}",
+  "engine.queue_item_failed": "[{i}] Atlandı: {error}",
+  "summary.links_failed": "{n} link açılamadı",
+  "ui.hist_title": "Geçmiş profiller",
+  "ui.hist_count": "{n} profil · {posts} gönderi",
+  "ui.hist_search": "Profil ara…",
+  "ui.hist_sort_label": "Sırala",
+  "ui.hist_sort_recent": "Son indirilen",
+  "ui.hist_sort_name": "Ada göre",
+  "ui.hist_sort_count": "En çok gönderi",
+  "ui.hist_select_all": "Hepsini seç",
+  "ui.hist_select_none": "Seçimi kaldır",
+  "ui.hist_update": "Yenileri indir",
+  "ui.hist_update_selected": "Seçilen {n} profilin yenilerini indir",
+  "ui.hist_update_all": "Listedeki {n} profilin yenilerini indir",
+  "ui.hist_folder": "Klasörü aç",
+  "ui.hist_forget": "Geçmişi sil",
+  "ui.hist_forget_confirm": "{name} için geçmiş silinsin mi? Dosyalar silinmez. Silmek için tekrar bas.",
+  "ui.hist_posts_n": "{n} gönderi",
+  "ui.hist_last": "son indirme: {date}",
+  "ui.hist_empty": "Henüz indirilmiş profil yok. Bir profil indirince burada görünür.",
+  "ui.hist_nomatch": "Aramaya uyan profil yok.",
+  "ui.hist_off": "İndirme geçmişi Gelişmiş ayarlarda kapalı. Kapalıyken yeni indirmeler bu listeye eklenmez.",
+  "ui.hist_note": "Yenileri indir: profil baştan taranmaz; daha önce inenler atlanır, sadece yeni gönderiler iner."
 }

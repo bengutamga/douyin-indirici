@@ -18,7 +18,13 @@ interface HistoryStore {
     fun clear(): Int
     fun wasScanned(secUid: String): Boolean
     fun setScanned(secUid: String, author: String = "")
+    /** İndirilen profillerin özeti, en son indirilen başta. */
+    fun profiles(): List<ProfileSummary>
+    /** Bir profilin geçmişini siler (dosyalara dokunmaz); silinen gönderi kaydı sayısını döndürür. */
+    fun forget(secUid: String): Int
 }
+
+data class ProfileSummary(val secUid: String, val author: String, val count: Int, val last: Long, val scanned: Boolean)
 
 /** Telefonda kalıcı SQLite dosyası (gecmis.sqlite3). */
 class SqliteHistory(ctx: Context) : HistoryStore {
@@ -67,6 +73,32 @@ class SqliteHistory(ctx: Context) : HistoryStore {
     }
 
     @Synchronized
+    override fun profiles(): List<ProfileSummary> {
+        val db = helper.readableDatabase
+        val scanned = HashSet<String>()
+        db.rawQuery("SELECT sec_uid FROM scanned", null).use { c -> while (c.moveToNext()) scanned += c.getString(0) }
+        val out = ArrayList<ProfileSummary>()
+        db.rawQuery(
+            "SELECT sec_uid, MAX(author), COUNT(*), MAX(at) FROM downloaded GROUP BY sec_uid ORDER BY MAX(at) DESC", null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val sec = c.getString(0)
+                out += ProfileSummary(sec, c.getString(1) ?: "", c.getInt(2), c.getLong(3), sec in scanned)
+            }
+        }
+        return out
+    }
+
+    @Synchronized
+    override fun forget(secUid: String): Int {
+        if (secUid.isEmpty()) return 0
+        val db = helper.writableDatabase
+        val n = db.delete("downloaded", "sec_uid=?", arrayOf(secUid))
+        db.delete("scanned", "sec_uid=?", arrayOf(secUid))
+        return n
+    }
+
+    @Synchronized
     override fun wasScanned(secUid: String): Boolean {
         if (secUid.isEmpty()) return false
         return helper.readableDatabase.rawQuery("SELECT 1 FROM scanned WHERE sec_uid=?", arrayOf(secUid)).use { it.moveToFirst() }
@@ -86,11 +118,26 @@ class SqliteHistory(ctx: Context) : HistoryStore {
 class MemoryHistory : HistoryStore {
     private val done = HashMap<String, MutableSet<String>>()
     private val scanned = HashSet<String>()
+    private val authors = HashMap<String, String>()
+    private val lastAt = HashMap<String, Long>()
+    private var tick = 0L
 
     @Synchronized override fun known(secUid: String): Set<String> = HashSet(done[secUid] ?: emptySet())
     @Synchronized override fun mark(secUid: String, awemeId: String, author: String) {
         if (secUid.isEmpty() || awemeId.isEmpty()) return
         done.getOrPut(secUid) { HashSet() } += awemeId
+        if (author.isNotEmpty()) authors[secUid] = author
+        // gerçek saat (saniye); aynı saniyedeki kayıtlar da sıralı kalsın diye her seferinde en az 1 artar
+        tick = maxOf(tick + 1, System.currentTimeMillis() / 1000)
+        lastAt[secUid] = tick
+    }
+    @Synchronized override fun profiles(): List<ProfileSummary> =
+        done.filterValues { it.isNotEmpty() }.map { (k, v) -> ProfileSummary(k, authors[k] ?: "", v.size, lastAt[k] ?: 0, k in scanned) }
+            .sortedByDescending { it.last }
+    @Synchronized override fun forget(secUid: String): Int {
+        val n = done.remove(secUid)?.size ?: 0
+        scanned -= secUid
+        return n
     }
     @Synchronized override fun count(): Int = done.values.sumOf { it.size }
     @Synchronized override fun clear(): Int { val n = count(); done.clear(); scanned.clear(); return n }

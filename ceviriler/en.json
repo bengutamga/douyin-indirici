@@ -1,12 +1,11 @@
 {
   "_language_name": "English",
-
   "ui.app_title": "Douyin Downloader",
   "ui.lead": "Downloads videos and photos from Douyin. No account needed.",
   "ui.step1_title": "Paste the link",
   "ui.link_placeholder": "https://www.douyin.com/user/… or /video/…",
   "ui.paste": "Paste",
-  "ui.detect_hint": "A profile link or a single video/post link. Share text copied from the app works too.",
+  "ui.detect_hint": "A profile link or a single video/post link. The share text copied from the app works too. Paste several links one per line to download them in order.",
   "ui.paste_hint_desktop": "Click the box and paste with Ctrl+V.",
   "ui.paste_hint_mobile": "Press and hold the box, then choose Paste.",
   "ui.step2_title": "What to download?",
@@ -73,13 +72,11 @@
   "ui.show_verification": "Open verification",
   "ui.overlay_done": "Done",
   "ui.confirm_leave": "A download is running. It will stop if you leave.",
-
   "summary.done": "{n} files downloaded",
   "summary.skipped": "{n} files were already there",
   "summary.failed": "{n} files failed",
   "summary.unmatched": "{n} posts skipped because they did not match your selection",
   "summary.wrap": "Done: {parts}.",
-
   "link.empty": "Paste a Douyin link first.",
   "link.tiktok": "This is a TikTok link. This program only works with Douyin (douyin.com) links.",
   "link.not_found": "No Douyin link found in the text. Copy the link from the address bar and paste it.",
@@ -94,7 +91,6 @@
   "link.profile_detected": "Profile link detected.",
   "link.post_detected": "Single post link detected.",
   "link.short_detected": "Short link detected. Whether it is a video or a profile will be known once it opens.",
-
   "engine.already_running": "A download is already running.",
   "engine.single_needs_post": "This is a profile link. To download a single post, paste the video's own link or choose 'Whole profile'.",
   "engine.stopping": "Stopping…",
@@ -120,12 +116,10 @@
   "engine.downloaded_gallery": "Downloaded (photos): {name}",
   "engine.download_failed": "Failed: {name} — {error}",
   "engine.already_had": "Already there: {name}",
-
   "skip.gallery_video_only": "photo post, videos only selected",
   "skip.video_image_only": "video, photos only selected",
   "skip.no_image": "no photo address found",
   "skip.no_video": "no video address found; it may be deleted, private or paid",
-
   "fetch.no_url": "No address to download.",
   "fetch.html_page": "The server returned a page instead of a file (access may be blocked).",
   "fetch.http": "The server returned an error (HTTP {code}).",
@@ -133,7 +127,6 @@
   "fetch.incomplete": "The download was cut off.",
   "fetch.connection": "Connection problem: {reason}",
   "fetch.write": "Could not write the file: {error}",
-
   "browser.load_failed": "Could not load the browser component: {error}",
   "browser.none": "No browser could be opened. Edge may be broken and the backup browser could not be downloaded. Check your internet connection and restart the program. Details: {detail}",
   "browser.edge_broken": "Edge on this computer looks incomplete (an unfinished update). Another browser will be used.",
@@ -157,22 +150,18 @@
   "browser.dom_fallback": "The list could not be read directly; {n} posts will be opened one by one.",
   "browser.login_open": "Douyin is open. You can sign in (optional). Close the browser window when you are done.",
   "browser.login_open_mobile": "Douyin is open. You can sign in (optional). Tap 'Done' when you are finished.",
-
   "chromium.downloading": "Downloading the program's own browser (about 150 MB, only the first time). This can take a few minutes…",
   "chromium.done": "Browser component downloaded.",
   "chromium.failed": "The browser component could not be downloaded. Check your internet connection. {detail}",
-
   "server.bad_request": "Invalid request.",
   "server.choose_mode": "Choose what to download.",
   "server.no_folder_dialog": "The folder picker is only available on Windows. You can type the path in the box.",
   "server.no_folder": "No folder.",
   "server.unknown": "Unknown request.",
   "server.folder_dialog_title": "Choose the folder for downloads",
-
   "app.edge_broken_box": "Edge on this computer looks broken (possibly an unfinished update).\n\nThe program is downloading its own browser (about 150 MB, only this time). The window will open by itself in a few minutes.",
   "app.download_failed_box": "The browser component could not be downloaded. Check your internet connection and restart the program.",
   "app.window_failed_box": "The window could not be opened. Open this address in your browser: {url}",
-
   "android.notif_channel": "Downloads",
   "android.notif_title": "Douyin Downloader",
   "android.notif_collecting": "Finding posts: {n}",
@@ -183,9 +172,7 @@
   "android.notif_captcha": "Douyin wants a verification. Open the app.",
   "android.no_window": "The app screen is closed. Open the app and try again.",
   "android.no_gallery_app": "Could not open a gallery app. Downloads are in Gallery › Douyin.",
-
   "browser.popup_closed": "Closed the login popup.",
-
   "engine.paused": "Paused. Press Resume to continue where it left off.",
   "engine.resumed": "Resuming.",
   "engine.retrying": "Retrying {n} posts that failed…",
@@ -215,7 +202,37 @@
   "ui.chunks_label": "Connections per file",
   "ui.chunks_hint": "Douyin servers are far away, so a single connection can be slow. More connections speed it up; too many and Douyin may slow you down.",
   "ui.sound_label": "Play a sound when a verification (puzzle) appears",
-
   "ui.count_known": "In history",
-  "ui.history_sure": "Press the same button again to delete."
+  "ui.history_sure": "Press the same button again to delete.",
+  "link.multi_detected": "{n} links found: {profiles} profiles, {posts} posts. They will be downloaded in order.",
+  "link.multi_detected_bad": "{bad} of {n} lines are not Douyin links and will be skipped. The rest will be downloaded in order: {profiles} profiles, {posts} posts.",
+  "link.multi_none": "None of the {n} pasted lines is a Douyin link.",
+  "ui.mode_single_desc_multi": "Post links are downloaded one by one; for profile links the whole profile is downloaded",
+  "ui.mode_profile_desc_multi": "All posts of the person in each link",
+  "ui.queue_prefix": "[{i}/{n}] ",
+  "engine.queue_start": "{n} links will be downloaded in order.",
+  "engine.queue_item": "[{i}/{n}] Starting: {link}",
+  "engine.queue_item_failed": "[{i}] Skipped: {error}",
+  "summary.links_failed": "{n} links could not be opened",
+  "ui.hist_title": "Past profiles",
+  "ui.hist_count": "{n} profiles · {posts} posts",
+  "ui.hist_search": "Search profiles…",
+  "ui.hist_sort_label": "Sort",
+  "ui.hist_sort_recent": "Last downloaded",
+  "ui.hist_sort_name": "By name",
+  "ui.hist_sort_count": "Most posts",
+  "ui.hist_select_all": "Select all",
+  "ui.hist_select_none": "Clear selection",
+  "ui.hist_update": "Get new posts",
+  "ui.hist_update_selected": "Get new posts of {n} selected profiles",
+  "ui.hist_update_all": "Get new posts of the {n} listed profiles",
+  "ui.hist_folder": "Open folder",
+  "ui.hist_forget": "Forget",
+  "ui.hist_forget_confirm": "Forget the history of {name}? Files are not deleted. Press again to confirm.",
+  "ui.hist_posts_n": "{n} posts",
+  "ui.hist_last": "last download: {date}",
+  "ui.hist_empty": "No profiles downloaded yet. A profile appears here after you download it.",
+  "ui.hist_nomatch": "No profile matches the search.",
+  "ui.hist_off": "Download history is turned off in Advanced settings. While it is off, new downloads are not added to this list.",
+  "ui.hist_note": "Get new posts: the profile is not scanned from the start; posts downloaded before are skipped and only new ones are downloaded."
 }

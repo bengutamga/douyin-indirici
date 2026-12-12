@@ -57,11 +57,7 @@ class Api(private val host: ApiHost) {
                     .put("app_name", Core.text("ui.app_title"))
             }
 
-            "/api/parse" -> {
-                val p = Links.parse(data?.optString("link", "") ?: "")
-                200 to JSONObject().put("ok", p.ok).put("kind", p.kind ?: JSONObject.NULL)
-                    .put("message", p.describe().toJson()).put("has_owner", p.secUid.isNotEmpty())
-            }
+            "/api/parse" -> 200 to Links.parseForUi(data?.optString("link", "") ?: "")
 
             "/api/settings" -> {
                 Core.saveSettings(Core.settings.merge(data, Core.languages()))
@@ -72,7 +68,14 @@ class Api(private val host: ApiHost) {
                 val mode = data?.optString("mode", "") ?: ""
                 if (mode != Engine.MODE_SINGLE && mode != Engine.MODE_PROFILE) return err(400, msg("server.choose_mode"))
                 Core.saveSettings(Core.settings.merge(data?.optJSONObject("settings"), Core.languages()))
-                val e = engine.start(Engine.Job(data?.optString("link", "") ?: "", mode, Core.settings))
+                val linkText = data?.optString("link", "") ?: ""
+                val arr = data?.optJSONArray("links")
+                val many = if (arr != null) List(arr.length()) { arr.optString(it, "") } else Links.split(linkText)
+                val update = data?.optBoolean("update", false) ?: false
+                // "Yenileri indir" tek profil için de link listesiyle gelir (link kutusu boş): listeyi kullan.
+                val e = engine.start(Engine.Job(linkText, mode, Core.settings,
+                    links = if (many.size > 1 || (update && many.isNotEmpty())) many.take(500) else emptyList(),
+                    update = update))
                 if (e != null) return err(400, e)
                 host.requestNotificationPermission()
                 host.startDownloadService()
@@ -111,6 +114,24 @@ class Api(private val host: ApiHost) {
             "/api/history-count" -> {
                 val n = try { Core.history.count() } catch (e: Exception) { 0 }
                 200 to JSONObject().put("count", n)
+            }
+
+            "/api/history-list" -> {
+                val list = try { Core.history.profiles() } catch (e: Exception) { emptyList() }
+                val arr = JSONArray()
+                for (p in list) {
+                    arr.put(JSONObject().put("sec_uid", p.secUid).put("author", p.author).put("count", p.count)
+                        .put("last", p.last).put("scanned", p.scanned).put("folder", "").put("exists", false))
+                }
+                200 to JSONObject().put("profiles", arr).put("total", list.sumOf { it.count })
+            }
+
+            "/api/history-forget" -> {
+                if (engine.running) return err(400, msg("engine.already_running"))
+                val n = try { Core.history.forget(data?.optString("sec_uid", "") ?: "") } catch (e: Exception) {
+                    return err(400, msg("engine.history_failed", "error" to (e.message ?: e.javaClass.simpleName)))
+                }
+                200 to JSONObject().put("removed", n)
             }
 
             "/api/history-clear" -> {

@@ -392,4 +392,50 @@ class EndToEndTest {
         assertEquals(10, Core.engine.foundPosts.get())
         assertEquals(null, activity(s)?.overlayMode)
     }
+
+    @Test
+    fun l_pastProfilesListSearchAndUpdate() {
+        Core.saveSettings(SettingsValues(lang = "tr", history = true))
+        launch()
+        setLink("https://www.douyin.com/user/$okProfile")
+        setSelect("limit", "10")
+        val first = startAndWait()
+        assertEquals(logs(first), "done", first.getString("phase"))
+        js("(function(){var d=document.getElementById('hist'); d.open=true; d.dispatchEvent(new Event('toggle')); d.scrollIntoView(); return true;})()")
+        assertTrue("geçmiş listelenmedi", waitUntil(5_000) { js("document.querySelectorAll('#hist-list .hp').length") == "1" })
+        assertEquals("Sahte Kişi", jsText("document.querySelector('#hist-list .nm').textContent"))
+        js("(function(){var s=document.getElementById('hist-search'); s.value='zzz'; s.dispatchEvent(new Event('input')); return true;})()")
+        assertEquals("0", js("document.querySelectorAll('#hist-list .hp').length"))
+        js("(function(){var s=document.getElementById('hist-search'); s.value='sahte'; s.dispatchEvent(new Event('input')); return true;})()")
+        assertEquals("1", js("document.querySelectorAll('#hist-list .hp').length"))
+        screenshot("13_gecmis_profiller")
+        // "Listedeki 1 profilin yenilerini indir": ilk indirmede inmeyen 4 gönderi iner
+        clickId("hist-update")
+        assertTrue("yenileri indir başlamadı", waitUntil(10_000) { Core.engine.running || Core.engine.phase != "done" })
+        assertTrue(waitUntil(120_000) { !Core.engine.running })
+        val snap = Core.engine.snapshot(0)
+        assertEquals(logs(snap), "done", snap.getString("phase"))
+        assertEquals(14, Core.history.known(okProfile).size)
+        assertTrue(Core.engine.logKeys().contains("engine.history_known"))
+        Thread.sleep(1500)
+        screenshot("14_yenileri_indirildi")
+    }
+
+    @Test
+    fun m_severalLinksInOrder() {
+        launch()
+        setLink("https://www.douyin.com/video/7400000000000000003\nhttps://www.douyin.com/music/1\nhttps://www.douyin.com/user/$okProfile")
+        assertTrue(jsText("document.getElementById('detect').textContent").contains("3 satırdan 1 tanesi"))
+        assertEquals("true", js("document.getElementById('mode-single').checked"))
+        setSelect("limit", "2")
+        screenshot("15_coklu_link")
+        val snap = startAndWait()
+        assertEquals(logs(snap), "done", snap.getString("phase"))
+        assertEquals(3, snap.getInt("queue_total"))
+        assertEquals(1, snap.getInt("queue_failed"))
+        val f = files()
+        assertTrue(f.toString(), f.any { it.startsWith("SSR作者/") })
+        assertTrue(f.toString(), f.any { it.startsWith("Sahte Kişi/") })
+        screenshot("16_coklu_link_bitti")
+    }
 }

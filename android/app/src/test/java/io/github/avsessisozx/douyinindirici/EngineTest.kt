@@ -396,6 +396,64 @@ class EngineTest {
     }
 
     @Test
+    fun queueOfLinksRunsInOrderAndSkipsBadOnes() {
+        val other = "MS4wLjABAAAAtest_sec_uid_0002"
+        val posts = listOf(video("7400000000000000001"), video("7400000000000000002"),
+            video("7400000000000000009", name = "Öteki", sec = other))
+        val e = engine(FakeWeb(posts))
+        val job = Engine.Job("", Engine.MODE_SINGLE, s, links = listOf(
+            "https://www.douyin.com/user/MS4wLjABAAAAtest_sec_uid_0001",
+            "https://www.douyin.com/music/7412345678901234567",
+            "https://www.douyin.com/video/7400000000000000009",
+        ))
+        val snap = runToEnd(e, job)
+        assertEquals(snap.toString(), "done", snap.getString("phase"))
+        assertEquals(3, snap.getInt("queue_total"))
+        assertEquals(1, snap.getInt("queue_failed"))
+        assertEquals(1, snap.getJSONObject("summary").getJSONObject("params").getInt("links_failed"))
+        assertTrue(e.logKeys().contains("engine.queue_item_failed"))
+        val f = files()
+        assertTrue(f.toString(), f.any { it.startsWith("Öteki/") && it.endsWith("_7400000000000000009.mp4") })
+        assertEquals(f.toString(), 3, f.count { it.endsWith(".mp4") })   // profildeki 3 video; tek gönderi aynısı, atlanır
+        // Dosya tarihi gönderi tarihi olmalı
+        for (file in out.walkTopDown().filter { it.isFile }) assertEquals(file.name, 1717200000L, file.lastModified() / 1000)
+    }
+
+    @Test
+    fun updateModeForcesHistoryAndOnlyNew() {
+        val h = MemoryHistory()
+        val posts = (1..12).map { video("74000000000000000%02d".format(it)) }
+        val web = FakeWeb(posts)
+        val e = engine(web, h)
+        val links = listOf("https://www.douyin.com/user/MS4wLjABAAAAtest_sec_uid_0001")
+        // geçmiş ayarda kapalı ve sınır 2 olsa bile "yenileri indir" geçmişi açar, sınırı kaldırır
+        val snap = runToEnd(e, Engine.Job("", Engine.MODE_PROFILE, s.copy(history = false, limit = 2), links = links + links, update = true))
+        assertEquals("done", snap.getString("phase"))
+        assertEquals(12, snap.getInt("files_done"))
+        assertEquals(12, h.known("MS4wLjABAAAAtest_sec_uid_0001").size)
+        val p = h.profiles()
+        assertEquals(1, p.size)
+        assertEquals(12, p[0].count)
+        assertTrue(p[0].scanned)
+        val snap2 = runToEnd(e, Engine.Job("", Engine.MODE_PROFILE, s, links = links, update = true))
+        assertEquals(0, snap2.getInt("files_done"))
+        assertEquals(Engine.KNOWN_STOP, web.stopSeen)
+        assertEquals(12, h.forget("MS4wLjABAAAAtest_sec_uid_0001"))
+        assertTrue(h.profiles().isEmpty())
+    }
+
+    @Test
+    fun parseForUiCountsLinks() {
+        val one = Links.parseForUi("https://www.douyin.com/video/7412345678901234567")
+        assertEquals("post", one.getString("kind"))
+        val many = Links.parseForUi("https://www.douyin.com/video/7412345678901234567\nhttps://www.douyin.com/user/MS4wLjABAAAA6O7EZyfDRYXxJrUTpf91K3tmB4rBROkAw\nhttps://www.douyin.com/collection/1")
+        assertEquals("multi", many.getString("kind"))
+        assertEquals(1, many.getInt("bad"))
+        assertEquals("link.multi_detected_bad", many.getJSONObject("message").getString("key"))
+        assertFalse(Links.parseForUi("https://www.douyin.com/music/1\nhttps://www.douyin.com/collection/2").getBoolean("ok"))
+    }
+
+    @Test
     fun historyStoreBasics() {
         val h = MemoryHistory()
         h.mark("A", "1"); h.mark("A", "2"); h.mark("B", "1")

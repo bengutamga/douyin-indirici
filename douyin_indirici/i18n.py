@@ -116,10 +116,12 @@ def strings_for(lang: str) -> Dict[str, str]:
     return merged
 
 
-def compose_summary(lang: str, done: int = 0, skipped: int = 0, failed: int = 0, unmatched: int = 0, **_: Any) -> str:
+def compose_summary(lang: str, done: int = 0, skipped: int = 0, failed: int = 0, unmatched: int = 0,
+                    links_failed: int = 0, **_: Any) -> str:
     """"Bitti: 3 dosya indirildi, 2 dosya zaten vardı." gibi özet cümlesi kurar."""
     parts = [translate("summary.done", lang, n=done)]
-    for key, value in (("summary.skipped", skipped), ("summary.failed", failed), ("summary.unmatched", unmatched)):
+    for key, value in (("summary.skipped", skipped), ("summary.failed", failed), ("summary.unmatched", unmatched),
+                       ("summary.links_failed", links_failed)):
         if value:
             parts.append(translate(key, lang, n=value))
     return translate("summary.wrap", lang, parts=", ".join(parts))

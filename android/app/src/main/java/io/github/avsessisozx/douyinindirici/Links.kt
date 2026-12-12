@@ -131,6 +131,52 @@ object Links {
         return Parsed(null, error = msg("link.no_target"))
     }
 
+    /**
+     * Metindeki bütün Douyin linklerini (ve satırda tek başına duran gönderi numaralarını) sırayla döndürür.
+     * Windows'taki links.split_links ile aynı; ikisi de tests/vectors/links.json ("split") ile test edilir.
+     */
+    fun split(text: String?): List<String> {
+        val found = ArrayList<String>()
+        val seen = HashSet<String>()
+        for (raw in (text ?: "").lines()) {
+            val line = raw.trim()
+            if (line.isEmpty()) continue
+            val items = if (ID_RE.matches(line)) listOf(line)
+            else URL_RE.findAll(line).map { it.value.trimEnd('.', ',', ';', ')', ']', '}') }.toList()
+            for (item in items) {
+                val rest = item.substringAfter("://", item).trimEnd('/')
+                val host = rest.substringBefore('/')
+                val tail = if ('/' in rest) "/" + rest.substringAfter('/') else ""
+                val key = host.lowercase().removePrefix("www.") + tail
+                if (seen.add(key)) found += item
+            }
+        }
+        return found
+    }
+
+    /** Arayüzün link kutusu için: tek link mi, birden çok link mi; türü ve gösterilecek mesaj. */
+    fun parseForUi(text: String?): org.json.JSONObject {
+        val many = split(text)
+        if (many.size > 1) {
+            val good = many.map { parse(it) }.filter { it.ok }
+            val profiles = good.count { it.kind == PROFILE }
+            if (good.isEmpty()) {
+                return org.json.JSONObject().put("ok", false).put("kind", org.json.JSONObject.NULL)
+                    .put("message", msg("link.multi_none", "n" to many.size).toJson())
+                    .put("has_owner", false).put("count", many.size)
+            }
+            val bad = many.size - good.size
+            return org.json.JSONObject().put("ok", true).put("kind", "multi").put("count", many.size)
+                .put("has_owner", false).put("bad", bad)
+                .put("message", msg(if (bad > 0) "link.multi_detected_bad" else "link.multi_detected",
+                    "n" to many.size, "profiles" to profiles, "posts" to good.size - profiles, "bad" to bad).toJson())
+        }
+        val p = parse(text)
+        return org.json.JSONObject().put("ok", p.ok).put("kind", p.kind ?: org.json.JSONObject.NULL)
+            .put("message", p.describe().toJson()).put("has_owner", p.secUid.isNotEmpty())
+            .put("count", if (p.ok) 1 else 0)
+    }
+
     /** Kısa link açıldıktan sonra tarayıcının vardığı adresi yorumlar. */
     fun classifyFinalUrl(url: String): Parsed {
         val parsed = parse(url)

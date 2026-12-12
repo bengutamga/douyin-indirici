@@ -64,6 +64,16 @@ FINAL_URLS = [
     "https://www.douyin.com/",
 ]
 
+SPLIT_INPUTS = [
+    "",
+    "https://www.douyin.com/video/7412345678901234567",
+    f"https://www.douyin.com/video/7412345678901234567\nhttps://www.douyin.com/user/{SEC}\n",
+    f"  https://www.douyin.com/video/7412345678901234567  \r\n\r\n7412345678901234568\nmerhaba\nhttps://www.douyin.com/VIDEO/7412345678901234567/",
+    "7.94 复制打开抖音，看看【作品】 https://v.douyin.com/iABcDeF/ 8@5.com :9pm\n3.11 复制打开抖音 https://v.douyin.com/iXyZ123/ 拷贝",
+    "https://www.douyin.com/video/7412345678901234567 https://www.douyin.com/note/7412345678901234568",
+    "https://www.douyin.com/video/7412345678901234567).",
+]
+
 SANITIZE = [
     ['a<b>:c"/d\\e|f?g*h', 60],
     ["CON", 60],
@@ -113,6 +123,7 @@ def main():
         "final_url": [{"input": u, "kind": links.classify_final_url(u).kind,
                        "aweme_id": links.classify_final_url(u).aweme_id,
                        "sec_uid": links.classify_final_url(u).sec_uid} for u in FINAL_URLS],
+        "split": [{"input": u, "output": links.split_links(u)} for u in SPLIT_INPUTS],
     }
     (OUT / "links.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
