@@ -384,6 +384,17 @@ class IntegrationTests(unittest.TestCase):
                 self.assertIn("scanned", p)
             code, r = post("/api/history-forget", {"sec_uid": "yok"})
             self.assertEqual((code, r["removed"]), (200, 0))
+            # Geçmişten tek profil "yenileri indir": link kutusu boş, link listede (1.3.0 yayın öncesi hata)
+            code, r = post("/api/start", {"link": "", "links": [f"https://www.douyin.com/user/{fake_douyin.PROFILE_OK}"],
+                                          "mode": "profile", "update": True, "settings": {}})
+            self.assertEqual(code, 200, r)
+            post("/api/stop", {})
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                with urllib.request.urlopen(base + "/api/state") as resp:
+                    if not json.loads(resp.read())["running"]:
+                        break
+                time.sleep(0.5)
             code, _ = post("/api/stop", {}, {"Origin": "https://evil.example"})
             self.assertEqual(code, 403)
             req = urllib.request.Request(base + "/api/state", headers={"Host": "evil.example"})

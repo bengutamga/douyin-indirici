@@ -180,7 +180,8 @@ def make_handler(state: AppState):
                     many = links.split_links(link_text)
                 many = [str(x) for x in many][:500]
                 error = state.engine.start(Job(link_text, mode, state.settings,
-                                               links=many if len(many) > 1 else [],
+                                               # "yenileri indir" tek profilde de link kutusu boşken listeyle gelir
+                                               links=many if len(many) > 1 or data.get("update") else [],
                                                update=bool(data.get("update"))))
                 if error:
                     return self._json({"error": error.to_json()}, 400)
